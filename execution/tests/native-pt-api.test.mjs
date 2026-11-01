@@ -3,7 +3,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import test from 'node:test';
-import {readNativePtApiHeader,readNativePtApiHeaderInContext,piggoNativePassiveContext,runNativePtApiCheckin} from '../src/native-pt-api.mjs';
+import {readNativePtApiHeader,readNativePtApiHeaderInContext,runNativePtApiCheckin} from '../src/native-pt-api.mjs';
 import {inspectNativePtHeader} from '../src/native-pt-read.mjs';
 import {installPiggoCalendarFirewall,piggoCalendarUrl,piggoAttendanceUrl,piggoDay} from '../src/piggo-calendar.mjs';
 import {fixture,calendarData,now} from './helpers/piggo-spa-fixture.mjs';
@@ -234,7 +234,6 @@ test('private opt-in, expected account, scope, original isolated Profile and cur
   }
   const outside=fixture(t,{scope:false});assert.equal((await readNativePtApiHeader(outside)).status,'unconfirmed');assert.equal(outside.launches,0);
   const f=fixture(t),context=f.createContext();
-  assert.equal(piggoNativePassiveContext({url:()=>piggoCalendarUrl,context:()=>context}),context);
   const result=await readNativePtApiHeaderInContext({...f,context,expectedProfileBinding:f.profileBinding,profileProof:async()=>true});
   assert.equal(result.status,'not_signed');assert.equal(context.routes.length,0);privateFree(result);
   assert.equal((await readNativePtApiHeaderInContext({...f,context,expectedProfileBinding:'b'.repeat(64),profileProof:async()=>true})).status,'unconfirmed');

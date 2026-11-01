@@ -840,7 +840,7 @@ try {
         if(piggoPasswordLoginEnabled(config,current.origin)&&nativeRecoveryProfile){
           methods.push({method:'native_saved_password',executable:config.powershellExecutable||'pwsh.exe',
             args:['-NoProfile','-NonInteractive','-ExecutionPolicy','Bypass','-File',path.join(rootDirectory,'scripts/Recover-NativeLogin.ps1'),
-              '-Origin',current.origin,'-LoginUrl',current.origin+(current.origin==='https://piggo.me'?'/login':'/login.php'),'-UserDataDirOverride',nativeRecoveryProfile]});
+              '-Origin',current.origin,'-LoginUrl',current.origin+'/login','-UserDataDirOverride',nativeRecoveryProfile]});
         }
         if ((config.protectedCredentialOrigins ?? []).includes(current.origin)) {
           methods.push({

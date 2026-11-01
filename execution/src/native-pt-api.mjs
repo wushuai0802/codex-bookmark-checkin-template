@@ -339,13 +339,6 @@ export async function readNativePtApiHeaderInContext({root,origin,context,expect
   finally{await bounded(firewall?.dispose(),5000).catch(()=>{});}
 }
 
-// A native CDP context's API client does not inherit Chrome's command-line
-// proxy. Keep this passive account read inside the verified Chrome session.
-export function piggoNativePassiveContext(page){
-  if(new URL(page.url()).origin!==piggoOrigin)throw Error('Passive page rejected');
-  return page.context();
-}
-
 function formalCompletion(text,now){
   const patterns=/(?:今日|今天|当日|當日).{0,18}(?:已签到|已簽到|已经签到|已經簽到|签到成功|簽到成功)|(?:已签到|已簽到|已经签到|已經簽到).{0,18}(?:今日|今天|当日|當日)|本次(?:签到|簽到).{0,18}(?:获得|獲得).{0,10}\d/g;
   for(const match of String(text??'').matchAll(patterns)){
