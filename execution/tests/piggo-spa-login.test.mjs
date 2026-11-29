@@ -589,3 +589,34 @@ test('loginHelperOutcome projects only fixed sanitized helperStage and bounded h
   }));
   assert.equal(loggedIn.helperExitCode,undefined);
 });
+
+test('Recover-NativeLogin enforces UTF-8 stdio encoding so odd-byte Chinese JSON survives CP936 consoles',()=>{
+  const source=fs.readFileSync(new URL('../scripts/Recover-NativeLogin.ps1',import.meta.url),'utf8');
+  assert.match(source,/\$start\.StandardOutputEncoding\s*=\s*\[System\.Text\.UTF8Encoding\]::new\(\$false\)/);
+  assert.match(source,/\$start\.StandardErrorEncoding\s*=\s*\[System\.Text\.UTF8Encoding\]::new\(\$false\)/);
+  assert.match(source,/\[Console\]::OutputEncoding\s*=\s*\$utf8NoBom/);
+  assert.match(source,/\$OutputEncoding\s*=\s*\$utf8NoBom/);
+});
+
+test('submitPiggoCalendar verifies compact code=0 POST responses via read-only calendar readback while rejecting non-zero codes',async t=>{
+  const compact=loginFixture(t,{unlock:true,passiveOnly:false,post:{data:{code:0,msg:'ok',data:{bonus:10}}}});
+  const compactResult=await recoverPiggoSpaLogin(compact.args);
+  assert.equal(compactResult.status,'logged_in');
+  assert.equal(compactResult.dailyCheckin.status,'signed');
+  assert.equal(compactResult.dailyCheckin.confirmationState,'confirmed');
+  assert.equal(compact.f.posts.length,1);
+
+  const rejected=loginFixture(t,{unlock:true,passiveOnly:false,post:{data:{code:40001,msg:'failed',data:null}}});
+  const rejectedResult=await recoverPiggoSpaLogin(rejected.args);
+  assert.equal(rejectedResult.status,'logged_in');
+  assert.equal(rejectedResult.dailyCheckin.failureCode,'submission_outcome_unknown');
+  assert.equal(rejectedResult.dailyCheckin.checkinStage,'post_body_status');
+  assert.equal(rejectedResult.dailyCheckin.checkinHttpStatus,200);
+  assert.equal(rejected.f.posts.length,1);
+
+  const stillUnsigned=loginFixture(t,{unlock:true,passiveOnly:false,post:{data:calendarData('today')}});
+  const unsignedResult=await recoverPiggoSpaLogin(stillUnsigned.args);
+  assert.equal(unsignedResult.status,'logged_in');
+  assert.equal(unsignedResult.dailyCheckin.failureCode,'submission_outcome_unknown');
+  assert.equal(unsignedResult.dailyCheckin.checkinStage,'post_body_status');
+});

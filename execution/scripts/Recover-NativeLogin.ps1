@@ -7,6 +7,9 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
+$utf8NoBom = [System.Text.UTF8Encoding]::new($false)
+try { [Console]::OutputEncoding = $utf8NoBom } catch {}
+$OutputEncoding = $utf8NoBom
 
 function Invoke-PiggoLoginProcess {
     param([string]$Node, [string]$Script, [int]$Port, [string]$SiteOrigin, [string]$Profile,
@@ -24,6 +27,8 @@ function Invoke-PiggoLoginProcess {
     $start.CreateNoWindow = $true
     $start.RedirectStandardOutput = $true
     $start.RedirectStandardError = $true
+    $start.StandardOutputEncoding = [System.Text.UTF8Encoding]::new($false)
+    $start.StandardErrorEncoding = [System.Text.UTF8Encoding]::new($false)
     $child = New-Object System.Diagnostics.Process
     $child.StartInfo = $start
     $started = $false
