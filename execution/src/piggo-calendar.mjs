@@ -378,7 +378,12 @@ export async function submitPiggoCalendar(page,firewall,today,clock,readCurrent,
   if(httpStatus!==200){diagnostic.checkinStage='post_http_status';return null;}
   if(!piggoResponseFresh(response,clock())){diagnostic.checkinStage='post_freshness';return null;}
   if(piggoDay(clock())!==today){diagnostic.checkinStage='post_day_boundary';return null;}
-  if(piggoCalendarStatus(await responseData(response),today)!=='already_signed'){diagnostic.checkinStage='post_body_status';return null;}
+  const postPayload=await responseData(response);
+  const postCalendarStatus=piggoCalendarStatus(postPayload,today);
+  const reviewedEnvelope=object(postPayload)&&postPayload.code===0&&'msg' in postPayload&&object(postPayload.data);
+  if(postCalendarStatus!=='already_signed'&&!(reviewedEnvelope&&postCalendarStatus!=='not_signed')){
+    diagnostic.checkinStage='post_body_status';return null;
+  }
   diagnostic.checkinStage='post_readback';
   return readCurrent();
 }
