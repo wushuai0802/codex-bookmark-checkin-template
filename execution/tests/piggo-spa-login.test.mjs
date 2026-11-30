@@ -612,6 +612,7 @@ test('submitPiggoCalendar verifies compact code=0 POST responses via read-only c
   assert.equal(rejectedResult.dailyCheckin.failureCode,'submission_outcome_unknown');
   assert.equal(rejectedResult.dailyCheckin.checkinStage,'post_body_status');
   assert.equal(rejectedResult.dailyCheckin.checkinHttpStatus,200);
+  assert.equal(rejectedResult.dailyCheckin.checkinApiCode,40001);
   assert.equal(rejected.f.posts.length,1);
 
   const stillUnsigned=loginFixture(t,{unlock:true,passiveOnly:false,post:{data:calendarData('today')}});
@@ -619,4 +620,100 @@ test('submitPiggoCalendar verifies compact code=0 POST responses via read-only c
   assert.equal(unsignedResult.status,'logged_in');
   assert.equal(unsignedResult.dailyCheckin.failureCode,'submission_outcome_unknown');
   assert.equal(unsignedResult.dailyCheckin.checkinStage,'post_body_status');
+});
+
+test('PigGo HTTP 422 extracts sanitized site_captcha, wiki_unread gate and numeric codes without leaking raw messages',async t=>{
+  const captcha=loginFixture(t,{
+    unlock:true,passiveOnly:false,
+    post:{options:{status:422},data:{code:422,msg:'private captcha detail',data:{site_captcha:true}}},
+  });
+  const captchaRes=await recoverPiggoSpaLogin(captcha.args);
+  assert.equal(captchaRes.status,'logged_in');
+  assert.equal(captchaRes.dailyCheckin.status,'needs_attention');
+  assert.equal(captchaRes.dailyCheckin.failureCode,'submission_outcome_unknown');
+  assert.equal(captchaRes.dailyCheckin.checkinStage,'post_http_status');
+  assert.equal(captchaRes.dailyCheckin.checkinHttpStatus,422);
+  assert.equal(captchaRes.dailyCheckin.checkinApiCode,422);
+  assert.equal(captchaRes.dailyCheckin.checkinSiteCaptcha,true);
+  assert.match(captchaRes.dailyCheckin.reason,/人机验证/);
+  assert.doesNotMatch(JSON.stringify(captchaRes),/private captcha detail/);
+  const captchaOut=loginHelperOutcome(JSON.stringify(captchaRes));
+  assert.equal(captchaOut.dailyCheckin.checkinSiteCaptcha,true);
+  assert.equal(captchaOut.dailyCheckin.checkinApiCode,422);
+  assert.match(captchaOut.dailyCheckin.reason,/人机验证/);
+
+  const wikiUnread=loginFixture(t,{
+    unlock:true,passiveOnly:false,
+    post:{options:{status:422},data:{code:422,msg:'private wiki title',data:{code:'wiki_unread',wiki_gate:{slug:'rules-general'}}}},
+  });
+  const wikiRes=await recoverPiggoSpaLogin(wikiUnread.args);
+  assert.equal(wikiRes.status,'logged_in');
+  assert.equal(wikiRes.dailyCheckin.status,'needs_attention');
+  assert.equal(wikiRes.dailyCheckin.failureCode,'notice_acknowledgement_required');
+  assert.equal(wikiRes.dailyCheckin.checkinStage,'post_http_status');
+  assert.equal(wikiRes.dailyCheckin.checkinHttpStatus,422);
+  assert.equal(wikiRes.dailyCheckin.checkinApiCode,422);
+  assert.equal(wikiRes.dailyCheckin.checkinErrorTag,'wiki_unread');
+  assert.doesNotMatch(JSON.stringify(wikiRes),/private wiki title/);
+  const wikiOut=loginHelperOutcome(JSON.stringify(wikiRes));
+  assert.equal(wikiOut.dailyCheckin.failureCode,'notice_acknowledgement_required');
+  assert.equal(wikiOut.dailyCheckin.checkinErrorTag,'wiki_unread');
+  assert.equal(wikiOut.dailyCheckin.checkinApiCode,422);
+
+  const captchaOverGate=loginFixture(t,{
+    unlock:true,passiveOnly:false,
+    post:{options:{status:422},data:{code:'notice_unread',site_captcha:true,msg:'人机验证失败'}},
+  });
+  const captchaOverGateRes=await recoverPiggoSpaLogin(captchaOverGate.args);
+  assert.equal(captchaOverGateRes.dailyCheckin.failureCode,'submission_outcome_unknown');
+  assert.equal(captchaOverGateRes.dailyCheckin.checkinSiteCaptcha,true);
+  assert.equal(captchaOverGateRes.dailyCheckin.checkinErrorTag,'notice_unread');
+  assert.match(captchaOverGateRes.dailyCheckin.reason,/人机验证/);
+
+  const bodyNotice=loginFixture(t,{
+    unlock:true,passiveOnly:false,
+    post:{options:{status:200},data:{code:'notice_unread',msg:'unread notice',data:null}},
+  });
+  const bodyNoticeRes=await recoverPiggoSpaLogin(bodyNotice.args);
+  assert.equal(bodyNoticeRes.dailyCheckin.failureCode,'notice_acknowledgement_required');
+  assert.equal(bodyNoticeRes.dailyCheckin.checkinStage,'post_body_status');
+  assert.equal(bodyNoticeRes.dailyCheckin.checkinErrorTag,'notice_unread');
+
+  const dirty=loginHelperOutcome(JSON.stringify({
+    origin:'https://piggo.me',status:'logged_in',
+    dailyCheckin:{
+      origin:'https://piggo.me',accountKey:'site-default',profileBinding:'a'.repeat(64),nativeGate:true,
+      status:'needs_attention',failureCode:'submission_outcome_unknown',submissionAttempted:true,
+      checkinApiCode:1e12,checkinErrorTag:'User123Bad',checkinSiteCaptcha:'true',
+      checkinBlockedPaths:['/v1/web/auth/ws-ticket','/v1/web/users/12345','/other/path','/v1/web/auth/ws-ticket'],
+    },
+  }));
+  assert.equal(dirty.dailyCheckin.checkinApiCode,undefined);
+  assert.equal(dirty.dailyCheckin.checkinErrorTag,undefined);
+  assert.equal(dirty.dailyCheckin.checkinSiteCaptcha,undefined);
+  assert.deepEqual(dirty.dailyCheckin.checkinBlockedPaths,['/v1/web/auth/ws-ticket']);
+});
+
+test('installPiggoCalendarFirewall records only sanitized same-origin /v1/web alpha paths',async t=>{
+  const f=fixture(t);
+  let routeHandler;
+  const context={
+    route:async(_pattern,handler)=>{routeHandler=handler;},
+    routeWebSocket:async()=>{},
+    unroute:async()=>{},
+  };
+  const firewall=await installPiggoCalendarFirewall(context,{clock:f.clock});
+  const call=async(url,method='GET')=>{
+    await routeHandler({
+      request:()=>({url:()=>url,method:()=>method,isNavigationRequest:()=>false,resourceType:()=>'fetch',postDataJSON:()=>null}),
+      abort:async()=>{},
+      continue:async()=>{},
+    });
+  };
+  await call('https://piggo.me/v1/web/auth/ws-ticket');
+  await call('https://piggo.me/v1/web/users/998877');
+  await call('https://evil.example/v1/web/secret');
+  await call('https://piggo.me/v1/web/calendar/extra','POST');
+  await call('https://piggo.me/v1/web/auth/ws-ticket');
+  assert.deepEqual(firewall.blockedApiPaths,['/v1/web/auth/ws-ticket','/v1/web/calendar/extra']);
 });

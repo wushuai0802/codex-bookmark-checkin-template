@@ -11,7 +11,8 @@ import {runNativePtGate} from './native-pt-gate.mjs';
 import {acquireRunLock,releaseRunLock} from './run-lock.mjs';
 import {classifyPageText} from './detector.mjs';
 import {piggoOrigin,piggoCalendarUrl,piggoAttendanceUrl,piggoDay,installPiggoCalendarFirewall,
-  readPiggoCalendarInContext,submitPiggoCalendar} from './piggo-calendar.mjs';
+  readPiggoCalendarInContext,submitPiggoCalendar,sanitizePiggoBlockedApiPaths} from './piggo-calendar.mjs';
+import {ptFailureMessages} from './checkin-contract.generated.mjs';
 import {acquireDailyOpen,recordDailyNoticeGate} from './pt-daily-open-limit.mjs';
 
 const day=value=>new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Shanghai'}).format(new Date(value));
@@ -437,6 +438,11 @@ export async function runPiggoCalendarCheckinInContext({root,context,expectedPro
     if(typeof submitDiag.checkinStage==='string'&&/^[a-z][a-z_]{0,39}$/.test(submitDiag.checkinStage))out.checkinStage=submitDiag.checkinStage;
     if(Number.isInteger(submitDiag.checkinHttpStatus)&&submitDiag.checkinHttpStatus>=100&&submitDiag.checkinHttpStatus<=599)out.checkinHttpStatus=submitDiag.checkinHttpStatus;
     if(typeof submitDiag.firewallUsed==='boolean')out.firewallUsed=submitDiag.firewallUsed;
+    if(Number.isSafeInteger(submitDiag.checkinApiCode)&&Math.abs(submitDiag.checkinApiCode)<1e9)out.checkinApiCode=submitDiag.checkinApiCode;
+    if(typeof submitDiag.checkinErrorTag==='string'&&/^[a-z][a-z_]{0,39}$/.test(submitDiag.checkinErrorTag))out.checkinErrorTag=submitDiag.checkinErrorTag;
+    if(submitDiag.checkinSiteCaptcha===true)out.checkinSiteCaptcha=true;
+    const blockedPaths=sanitizePiggoBlockedApiPaths(submitDiag.checkinBlockedPaths);
+    if(blockedPaths.length)out.checkinBlockedPaths=blockedPaths;
     return out;
   };
   const unknownResult=()=>({...unknown(state?.identity),...safeSubmitDiag(),reason:'猪猪今日签到可能已提交，保留意图并先只读核验，禁止自动重放'});
@@ -496,6 +502,16 @@ export async function runPiggoCalendarCheckinInContext({root,context,expectedPro
       if(submitDiag.checkinStage==='post_readback'){
         submitDiag.checkinStage=!after?'post_readback_empty':after.accountId!==before.accountId?'post_readback_account':
           after.result.status!=='already_signed'?'post_readback_status':'post_readback_guard';
+      }
+      if(submitDiag.checkinSiteCaptcha===true){
+        return {...unknownResult(),reason:'猪猪签到触发站内人机验证（需浏览器人工处理），保留提交意图，禁止自动重放'};
+      }
+      if(['post_http_status','post_body_status'].includes(submitDiag.checkinStage)&&
+        ['notice_unread','wiki_unread'].includes(submitDiag.checkinErrorTag)){
+        await recordDailyNoticeGate({root:state.root,origin:piggoOrigin,clock});
+        return {...state.identity,url:piggoCalendarUrl,status:'needs_attention',
+          failureCode:'notice_acknowledgement_required',nativeGate:true,submissionAttempted:true,retryable:false,
+          ...safeSubmitDiag(),reason:ptFailureMessages.notice_acknowledgement_required};
       }
       return unknownResult();
     }

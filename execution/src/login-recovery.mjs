@@ -2,7 +2,7 @@ import { safeErrorMessage } from "./security.mjs";
 import { isCredentialLoginRoute } from "./url-routes.mjs";
 import { ptFailureMessages } from "./checkin-contract.generated.mjs";
 import {readOAuthProgress,oauthStageLabels} from './oauth-flow-diagnostics.mjs';
-import {piggoOrigin,piggoCalendarUrl,piggoCalendarEvidence,piggoDay,piggoPageClasses} from './piggo-calendar.mjs';
+import {piggoOrigin,piggoCalendarUrl,piggoCalendarEvidence,piggoDay,piggoPageClasses,sanitizePiggoBlockedApiPaths} from './piggo-calendar.mjs';
 
 const LOGIN_HELPER_STATUSES = new Set([
   "logged_in",
@@ -136,14 +136,24 @@ function safePiggoDailyCheckin(value){
   if(value?.origin!==piggoOrigin||value.accountKey!=='site-default'||!/^[a-f0-9]{64}$/.test(value.profileBinding??'')||
     value.nativeGate!==true)return null;
   const identity={origin:piggoOrigin,url:piggoCalendarUrl,accountKey:'site-default',profileBinding:value.profileBinding,nativeGate:true};
-  if(value.status==='needs_attention'&&value.failureCode==='submission_outcome_unknown'&&value.submissionAttempted===true){
+  if(value.status==='needs_attention'&&value.submissionAttempted===true&&
+    ['submission_outcome_unknown','notice_acknowledgement_required'].includes(value.failureCode)){
     const diag={};
     if(typeof value.checkinStage==='string'&&/^[a-z][a-z_]{0,39}$/.test(value.checkinStage))diag.checkinStage=value.checkinStage;
     if(Number.isInteger(value.checkinHttpStatus)&&value.checkinHttpStatus>=100&&value.checkinHttpStatus<=599)diag.checkinHttpStatus=value.checkinHttpStatus;
     if(typeof value.firewallUsed==='boolean')diag.firewallUsed=value.firewallUsed;
-    return {...identity,status:'needs_attention',failureCode:'submission_outcome_unknown',submissionAttempted:true,retryable:false,
-      ...diag,
-      reason:'猪猪同会话签到结果不明，保留提交意图，禁止自动重放'};
+    if(Number.isSafeInteger(value.checkinApiCode)&&Math.abs(value.checkinApiCode)<1e9)diag.checkinApiCode=value.checkinApiCode;
+    if(typeof value.checkinErrorTag==='string'&&/^[a-z][a-z_]{0,39}$/.test(value.checkinErrorTag))diag.checkinErrorTag=value.checkinErrorTag;
+    if(value.checkinSiteCaptcha===true)diag.checkinSiteCaptcha=true;
+    const blockedPaths=sanitizePiggoBlockedApiPaths(value.checkinBlockedPaths);
+    if(blockedPaths.length)diag.checkinBlockedPaths=blockedPaths;
+    const reason=value.failureCode==='notice_acknowledgement_required'
+      ?ptFailureMessages.notice_acknowledgement_required
+      :diag.checkinSiteCaptcha===true
+        ?'猪猪签到触发站内人机验证（需浏览器人工处理），保留提交意图，禁止自动重放'
+        :'猪猪同会话签到结果不明，保留提交意图，禁止自动重放';
+    return {...identity,status:'needs_attention',failureCode:value.failureCode,submissionAttempted:true,retryable:false,
+      ...diag,reason};
   }
   if(value.url!==piggoCalendarUrl||!['signed','already_signed','not_signed'].includes(value.status)||!piggoCalendarEvidence(value.evidence,value.status)||
     (value.status==='signed'?(value.submissionAttempted!==true||value.confirmationState!=='confirmed'):
