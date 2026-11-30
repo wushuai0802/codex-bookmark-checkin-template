@@ -76,7 +76,7 @@
 .ui-select-option:hover,.ui-select-option:focus-visible { background:var(--hover-bg,var(--surface-2)); }
 .ui-select-option[aria-selected="true"] { color:var(--accent-text,var(--blue)); background:var(--info-bg); }
 .ui-select-option[aria-selected="true"]::after {
-  content:'✓'; position:absolute; right:13px; top:50%; transform:translateY(-50%);
+  content:'✓'; content:'✓' / ''; position:absolute; right:13px; top:50%; transform:translateY(-50%);
   font-weight:700;
 }
 .ui-select-option[aria-disabled="true"] { opacity:.5; cursor:default; }

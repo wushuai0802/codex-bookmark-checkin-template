@@ -566,6 +566,22 @@ test('WO-23 T4: piggo-calendar detects notice_gate on /rules with only safe fixe
     assert.doesNotMatch(JSON.stringify(rulesRead), /SECRET_NOTICE_CONTENT|secret=123/);
   }
 
+  // Wiki gate on /v1/web/me + /wiki/rules-general also maps to notice_acknowledgement_required
+  const wikiCtx = makeMockContext({
+    redirectTo: '/wiki/rules-general',
+    noticeGate: false,
+    meStatus: 200,
+    meBodyExtra: { wiki_gate: { slug: 'rules-general', title: 'SECRET_WIKI_CONTENT', unread: 1 } },
+  });
+  await installPiggoCalendarFirewall(wikiCtx, { clock: f.clock });
+  const wikiRead = await readPiggoCalendarInContext(wikiCtx, { expectedAccountId: '42', identity: { origin: piggoOrigin, accountKey: 'site-default', profileBinding: f.profileBinding } }, f.clock, {});
+  assert.equal(wikiRead.result.status, 'needs_attention');
+  assert.equal(wikiRead.result.failureCode, 'notice_acknowledgement_required');
+  assert.equal(wikiRead.result.submissionAttempted, false);
+  assert.equal(wikiRead.result.nativeReadback.noticeGate, true);
+  assert.equal(postCount, 0);
+  assert.doesNotMatch(JSON.stringify(wikiRead), /SECRET_WIKI_CONTENT/);
+
   // /offline and off-origin diagnostics keep fixed codes without notice_gate false positive
   for (const [redirectTo, expectedClass] of [['/offline', 'offline'], ['https://foreign.example/down', 'off_origin']]) {
     const ctx = makeMockContext({ redirectTo, noticeGate: false, meStatus: 503 });

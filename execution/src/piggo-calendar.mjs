@@ -78,9 +78,22 @@ export function piggoResponseFresh(response,now){
   return Number.isFinite(at)&&piggoDay(at)===piggoDay(now)&&at<=now.getTime()+60_000&&now.getTime()-at<=300_000;
 }
 
+export const piggoBlockedApiPathRe=/^\/v1\/web\/[a-z][a-z0-9_-]{0,30}(?:\/[a-z][a-z0-9_-]{0,30}){0,5}$/;
+export function sanitizePiggoBlockedApiPaths(values){
+  if(!Array.isArray(values))return [];
+  return [...new Set(values.filter(p=>typeof p==='string'&&piggoBlockedApiPathRe.test(p)))].slice(0,4);
+}
+
 /** All writes and legacy endpoints are blocked until one dated intent is armed. */
 export async function installPiggoCalendarFirewall(context,{clock=()=>new Date(),allowPluginAssets=false,allowIdleUnlock=false,allowAuthLanding=false}={}){
   let armedDay=null,used=false;
+  const blockedApiPaths=[];
+  const recordBlocked=url=>{
+    if(url&&url.origin===piggoOrigin&&piggoBlockedApiPathRe.test(url.pathname)&&
+      blockedApiPaths.length<4&&!blockedApiPaths.includes(url.pathname)){
+      blockedApiPaths.push(url.pathname);
+    }
+  };
   const safeAbort=intercepted=>Promise.resolve().then(()=>intercepted.abort('blockedbyclient')).catch(()=>{});
   const safeContinue=intercepted=>Promise.resolve().then(()=>intercepted.continue()).catch(()=>{});
   const isMainDocumentFrame=request=>{
@@ -108,9 +121,10 @@ export async function installPiggoCalendarFirewall(context,{clock=()=>new Date()
           object(body)&&Object.keys(body).length===1&&body.ymd===armedDay){
           used=true;return await safeContinue(intercepted);
         }
+        recordBlocked(sameOrigin);
         return await safeAbort(intercepted);
       }
-      if(request.method()!=='GET')return await safeAbort(intercepted);
+      if(request.method()!=='GET'){recordBlocked(sameOrigin);return await safeAbort(intercepted);}
       const api=['/v1/web/me','/v1/web/boot','/v1/web/auth/sign','/v1/web/auth/guest-config'];
       // Shape-based assets survive frontend releases without accepting arbitrary
       // API routes. Optional passkey, OAuth and WS bootstrap APIs stay blocked.
@@ -123,6 +137,7 @@ export async function installPiggoCalendarFirewall(context,{clock=()=>new Date()
         request.resourceType?.()==='document'&&isMainDocumentFrame(request);
       const safe=authLanding||(!url.search&&(['/calendar','/login'].includes(url.pathname)||allowIdleUnlock&&url.href===piggoLockedUrl||api.includes(url.pathname)||asset))||
         piggoCalendarResponseUrl(url.href,piggoDay(clock()));
+      if(!safe)recordBlocked(sameOrigin);
       return safe?await safeContinue(intercepted):await safeAbort(intercepted);
     }catch{
       return await safeAbort(intercepted);
@@ -137,7 +152,8 @@ export async function installPiggoCalendarFirewall(context,{clock=()=>new Date()
     throw error;
   }
   return {arm:today=>{if(armedDay||used||today!==piggoDay(clock()))throw Error('Calendar intent rejected');armedDay=today;},
-    get used(){return used;},dispose:()=>Promise.resolve(context.unroute('**/*',route)).catch(()=>{})};
+    get used(){return used;},get blockedApiPaths(){return [...blockedApiPaths];},
+    dispose:()=>Promise.resolve(context.unroute('**/*',route)).catch(()=>{})};
 }
 
 async function responseData(response){
@@ -210,9 +226,45 @@ export function safePiggoPath(value){
 function hasNoticeGate(value){
   if(!object(value))return false;
   const data=piggoApiData(value);
-  const raw=data?.notice_gate??data?.user?.notice_gate??value?.notice_gate??value?.data?.notice_gate;
-  if(raw===undefined||raw===null||raw===false||raw===0||raw==='')return false;
-  return true;
+  for(const raw of [
+    data?.notice_gate,data?.user?.notice_gate,value?.notice_gate,value?.data?.notice_gate,
+    data?.wiki_gate,data?.user?.wiki_gate,value?.wiki_gate,value?.data?.wiki_gate,
+  ]){
+    if(raw!==undefined&&raw!==null&&raw!==false&&raw!==0&&raw!=='')return true;
+  }
+  return false;
+}
+
+const SAFE_ERROR_TAG_RE=/^[a-z][a-z_]{0,39}$/;
+
+// Project only fixed safe error signals from bounded JSON envelopes. Never retain raw message text or user data.
+function extractPiggoPostError(value){
+  if(!object(value))return {};
+  const data=object(value.data)?value.data:null;
+  const out={};
+  const msg=String(value.msg??value.message??data?.msg??data?.message??'').trim();
+  if(value.site_captcha===true||data?.site_captcha===true||
+    msg==='人机验证失败'||msg==='请重新完成人机验证'){
+    out.checkinSiteCaptcha=true;
+  }
+  const nestedCode=data&&Object.hasOwn(data,'code')?data.code:undefined;
+  const topCode=Object.hasOwn(value,'code')?value.code:undefined;
+  for(const candidate of [nestedCode,topCode]){
+    if(out.checkinErrorTag===undefined&&typeof candidate==='string'&&SAFE_ERROR_TAG_RE.test(candidate)){
+      out.checkinErrorTag=candidate;
+    }else if(out.checkinApiCode===undefined&&Number.isSafeInteger(candidate)&&Math.abs(candidate)<1e9){
+      out.checkinApiCode=candidate;
+    }
+  }
+  return out;
+}
+
+async function inspectPiggoPostError(response){
+  try{
+    const text=await bounded(response.text(),5000);
+    if(text===TIMED_OUT||Buffer.byteLength(text,'utf8')>100_000)return {};
+    return extractPiggoPostError(JSON.parse(text));
+  }catch{return {};}
 }
 
 /** Capture only requests made by the real page; never reconstruct its auth client. */
@@ -363,6 +415,10 @@ export async function submitPiggoCalendar(page,firewall,today,clock,readCurrent,
   // Keep the actual pre-read page open while clicking. A new navigation here
   // could select another date; both the DOM and outgoing body are checked.
   if(!page||piggoDay(clock())!==today){diagnostic.checkinStage='pre_click';throw Error('Calendar action unavailable');}
+  const attachBlocked=()=>{
+    const paths=sanitizePiggoBlockedApiPaths(firewall?.blockedApiPaths);
+    if(paths.length)diagnostic.checkinBlockedPaths=paths;
+  };
   const responseWait=page.waitForResponse(response=>response.url()===piggoAttendanceUrl&&response.request().method()==='POST',
     {timeout:15000}).catch(()=>null);
   firewall.arm(today);
@@ -371,17 +427,24 @@ export async function submitPiggoCalendar(page,firewall,today,clock,readCurrent,
   diagnostic.checkinStage='post_response';
   const response=await responseWait;
   diagnostic.firewallUsed=firewall.used===true;
-  if(!firewall.used){diagnostic.checkinStage='post_blocked';return null;}
-  if(!response){diagnostic.checkinStage='post_timeout';return null;}
+  if(!firewall.used){attachBlocked();diagnostic.checkinStage='post_blocked';return null;}
+  if(!response){attachBlocked();diagnostic.checkinStage='post_timeout';return null;}
   const httpStatus=response.status();
   if(Number.isInteger(httpStatus)&&httpStatus>=100&&httpStatus<=599)diagnostic.checkinHttpStatus=httpStatus;
-  if(httpStatus!==200){diagnostic.checkinStage='post_http_status';return null;}
+  if(httpStatus!==200){
+    Object.assign(diagnostic,await inspectPiggoPostError(response));
+    attachBlocked();
+    diagnostic.checkinStage='post_http_status';
+    return null;
+  }
   if(!piggoResponseFresh(response,clock())){diagnostic.checkinStage='post_freshness';return null;}
   if(piggoDay(clock())!==today){diagnostic.checkinStage='post_day_boundary';return null;}
   const postPayload=await responseData(response);
   const postCalendarStatus=piggoCalendarStatus(postPayload,today);
   const reviewedEnvelope=object(postPayload)&&postPayload.code===0&&'msg' in postPayload&&object(postPayload.data);
   if(postCalendarStatus!=='already_signed'&&!(reviewedEnvelope&&postCalendarStatus!=='not_signed')){
+    Object.assign(diagnostic,extractPiggoPostError(postPayload));
+    attachBlocked();
     diagnostic.checkinStage='post_body_status';return null;
   }
   diagnostic.checkinStage='post_readback';
