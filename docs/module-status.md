@@ -8,7 +8,7 @@
 
 | 类别 | 文件数 |
 | --- | ---: |
-| 现役 | 246 |
+| 现役 | 245 |
 | 运维手动 | 67 |
 | 历史审计 | 4 |
 | 待确认 | 45 |
@@ -91,7 +91,6 @@
 | `execution/scripts/Read-NativePtHeader.mjs` | 现役 | execution/scripts/Prepare-NativeWafSession.ps1:318 (ps-join) |
 | `execution/scripts/Recover-NativeLogin.ps1` | 现役 | execution/src/index.mjs:842 (node-path) |
 | `execution/scripts/Recover-NativeOAuthLogin.ps1` | 现役 | execution/src/index.mjs:870 (node-path) |
-| `execution/scripts/Recover-NativePtTwoFactor.mjs` | 现役 | execution/scripts/Prepare-NativeWafSession.ps1:684 (ps-join) |
 | `execution/scripts/Recover-ProtectedLogin.ps1` | 现役 | execution/src/index.mjs:851 (node-path) |
 | `execution/scripts/Remove-ScheduledTask.ps1` | 运维手动 | 安装/恢复/诊断人工工具；用途由文件入口实现确认。 |
 | `execution/scripts/Remove-UserScheduler.ps1` | 运维手动 | 安装/恢复/诊断人工工具；用途由文件入口实现确认。 |
@@ -100,7 +99,7 @@
 | `execution/scripts/ResultIdentity.ps1` | 现役 | execution/scripts/Start-UserScheduler.ps1:12 (ps-call) |
 | `execution/scripts/Run-Checkin.ps1` | 现役 | execution/scripts/Start-UserScheduler.ps1:638 (ps-join) |
 | `execution/scripts/Run-HiddenPowerShell.vbs` | 现役 | 生产入口（架构调用链） |
-| `execution/scripts/Run-NativePtApiCheckin.mjs` | 现役 | execution/scripts/Prepare-NativeWafSession.ps1:937 (ps-join) |
+| `execution/scripts/Run-NativePtApiCheckin.mjs` | 现役 | execution/scripts/Prepare-NativeWafSession.ps1:808 (ps-join) |
 | `execution/scripts/Run-PtSupplement.mjs` | 现役 | observation/src/pt-site-execution.mjs:99 (node-path) |
 | `execution/scripts/RunLock.ps1` | 现役 | execution/scripts/Run-Checkin.ps1:21 (ps-call) |
 | `execution/scripts/Safe-UIAutomation.ps1` | 现役 | execution/scripts/Invoke-PlainSavedPasswordAccessibility.ps1:30 (ps-call) |
@@ -122,7 +121,7 @@
 | `execution/src/anyrouter-api-checkin.mjs` | 现役 | execution/src/browser.mjs:31 (esm-static) |
 | `execution/src/attention-urls.mjs` | 现役 | execution/scripts/Open-PlainLoginChrome.ps1:53 (ps-join) |
 | `execution/src/baidu-ocr.mjs` | 现役 | execution/src/browser.mjs:30 (esm-static) |
-| `execution/src/bitwarden-totp.mjs` | 现役 | execution/src/native-pt-two-factor.mjs:238 (esm-dynamic) |
+| `execution/src/bitwarden-totp.mjs` | 现役 | execution/src/hddolby-two-factor.mjs:4 (esm-static) |
 | `execution/src/bookmarks.mjs` | 现役 | execution/src/index.mjs:9 (esm-static) |
 | `execution/src/bounded-wait.mjs` | 现役 | execution/src/piggo-calendar.mjs:1 (esm-static) |
 | `execution/src/browser.mjs` | 现役 | execution/src/index.mjs:10 (esm-static) |
@@ -139,7 +138,7 @@
 | `execution/src/detector.mjs` | 现役 | execution/src/browser.mjs:6 (esm-static) |
 | `execution/src/google-session-choice.mjs` | 现役 | execution/src/native-oauth-login.mjs:17 (esm-static) |
 | `execution/src/harvest-pt-gate.mjs` | 现役 | execution/src/index.mjs:91 (esm-static) |
-| `execution/src/hddolby-native-flow.mjs` | 现役 | execution/src/native-login.mjs:78 (esm-dynamic) |
+| `execution/src/hddolby-native-flow.mjs` | 现役 | execution/src/native-login.mjs:76 (esm-dynamic) |
 | `execution/src/hddolby-readonly.mjs` | 现役 | execution/src/browser.mjs:38 (esm-static) |
 | `execution/src/hddolby-two-factor.mjs` | 现役 | execution/src/browser.mjs:39 (esm-static) |
 | `execution/src/hhclub-two-factor-login.mjs` | 现役 | execution/src/saved-password-login.mjs:9 (esm-static) |
@@ -153,14 +152,14 @@
 | `execution/src/login-sync-origins.mjs` | 现役 | execution/scripts/Sync-ChromeSavedLogins.ps1:9 (ps-join) |
 | `execution/src/manual-session.mjs` | 运维手动 | execution/scripts/Open-ManualLogin.ps1:25 (ps-join) |
 | `execution/src/native-browser-inspect.mjs` | 现役 | execution/scripts/Prepare-NativeWafSession.ps1:85 (ps-join) |
-| `execution/src/native-cdp.mjs` | 现役 | execution/src/native-login.mjs:8 (esm-static) |
+| `execution/src/native-cdp.mjs` | 现役 | execution/src/native-login.mjs:7 (esm-static) |
 | `execution/src/native-credential-login.mjs` | 现役 | execution/scripts/Recover-ProtectedLogin.ps1:173 (ps-join) |
 | `execution/src/native-login.mjs` | 现役 | execution/scripts/Recover-NativeLogin.ps1:195 (ps-join) |
 | `execution/src/native-oauth-login.mjs` | 现役 | execution/scripts/Recover-NativeOAuthLogin.ps1:119 (ps-join) |
 | `execution/src/native-preflight-receipt.mjs` | 现役 | execution/src/index.mjs:55 (esm-static) |
 | `execution/src/native-preflight-result.mjs` | 现役 | execution/src/index.mjs:54 (esm-static) |
-| `execution/src/native-pt-api.mjs` | 现役 | execution/src/native-pt-two-factor.mjs:7 (esm-static) |
-| `execution/src/native-pt-gate.mjs` | 现役 | execution/src/native-pt-two-factor.mjs:8 (esm-static) |
+| `execution/src/native-pt-api.mjs` | 现役 | execution/src/native-pt-read.mjs:226 (esm-dynamic) |
+| `execution/src/native-pt-gate.mjs` | 现役 | execution/src/native-pt-api.mjs:10 (esm-static) |
 | `execution/src/native-pt-read.mjs` | 现役 | execution/src/index.mjs:89 (esm-static) |
 | `execution/src/native-pt-two-factor.mjs` | 现役 | execution/src/index.mjs:56 (esm-static) |
 | `execution/src/native-waf-profile.mjs` | 现役 | execution/src/index.mjs:87 (esm-static) |
@@ -182,12 +181,12 @@
 | `execution/src/origin-routing.mjs` | 现役 | execution/src/anyrouter-api-checkin.mjs:4 (esm-static) |
 | `execution/src/piggo-calendar.mjs` | 现役 | execution/src/login-recovery.mjs:5 (esm-static) |
 | `execution/src/piggo-login-form.mjs` | 现役 | execution/src/piggo-login.mjs:16 (esm-static) |
-| `execution/src/piggo-login.mjs` | 现役 | execution/src/native-login.mjs:16 (esm-static) |
+| `execution/src/piggo-login.mjs` | 现役 | execution/src/native-login.mjs:14 (esm-static) |
 | `execution/src/powershell-runtime.mjs` | 现役 | execution/scripts/Test-CheckinHealth.ps1:491 (ps-join) |
 | `execution/src/preflight-policy.mjs` | 现役 | execution/src/index.mjs:38 (esm-static) |
 | `execution/src/preflight.mjs` | 运维手动 | npm 人工命令 execution/package.json:preflight |
 | `execution/src/protected-credential-api.mjs` | 现役 | execution/src/credential-api-login.mjs:8 (esm-static) |
-| `execution/src/protected-login-flow.mjs` | 现役 | execution/src/native-login.mjs:7 (esm-static) |
+| `execution/src/protected-login-flow.mjs` | 现役 | execution/src/native-login.mjs:6 (esm-static) |
 | `execution/src/pt-coordination.mjs` | 现役 | execution/src/harvest-pt-gate.mjs:4 (esm-static) |
 | `execution/src/pt-daily-open-limit.mjs` | 现役 | execution/src/browser.mjs:36 (esm-static) |
 | `execution/src/pt-daily-open-state.mjs` | 现役 | execution/src/pt-daily-open-limit.mjs:6 (esm-static) |

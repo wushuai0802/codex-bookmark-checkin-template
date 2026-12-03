@@ -192,14 +192,12 @@ test('other-site receipt predicates remain byte-for-byte identical to the work-o
   const original=file=>execFileSync('git',['show',process.env.PIGGO_BASELINE_REVISION+':execution/src/'+file],{cwd:root,encoding:'utf8'}).replaceAll('\r\n','\n');
   const current=file=>fs.readFileSync(new URL('../src/'+file,import.meta.url),'utf8').replaceAll('\r\n','\n');
   const between=(source,start,end)=>source.slice(source.indexOf(start),source.indexOf(end,source.indexOf(start)));
-  const gate=current('native-pt-gate.mjs').replace(
-    "  if(target.origin===piggoOrigin)return policy?.reviewed===true&&policy.piggoCalendar===true\n    ?acceptedPiggoCalendarReceipt(value,binding,now):null;\n",'');
+  const gate=current('native-pt-gate.mjs');
   assert.equal(between(gate,'function acceptedReadback(','export function nativePtDecision('),
     between(original('native-pt-gate.mjs'),'function acceptedReadback(','export function nativePtDecision('));
   assert.equal(between(current('native-pt-gate.mjs'),'export function nativePtDecision(','function checkLease('),
     between(original('native-pt-gate.mjs'),'export function nativePtDecision(','function checkLease('));
-  const reader=current('native-pt-read.mjs').replace(
-    "  if(origin===piggoOrigin){\n    const receipt=acceptedPiggoCalendarReceipt(value,{accountKey:value.accountKey,profileBinding:value.profileBinding},now);\n    return url===piggoCalendarUrl?receipt?.evidence??null:null;\n  }\n",'');
+  const reader=current('native-pt-read.mjs');
   assert.equal(between(reader,'function receiptEvidence(','export function nativePtReadFailure('),
     between(original('native-pt-read.mjs'),'function receiptEvidence(','export function nativePtReadFailure('));
 });

@@ -644,97 +644,6 @@ function Invoke-NativePostActionReadback {
     } catch { return $Child }
 }
 
-function Test-NativeTwoFactorRecoveryOptIn([string]$Origin) {
-    $entry=if($config.nativePtTwoFactorRecovery){$config.nativePtTwoFactorRecovery.PSObject.Properties[$Origin]}else{$null}
-    return $Origin -ceq 'https://piggo.me' -and $null -ne $entry -and
-        $entry.Value.enabled -is [bool] -and $entry.Value.enabled -eq $true -and
-        $entry.Value.reviewed -is [bool] -and $entry.Value.reviewed -eq $true -and $entry.Value.provider -ceq 'bitwarden'
-}
-
-function Invoke-NativeTwoFactorReadOnlyReopen([string]$Origin,[string]$ProfilePath) {
-    $arguments=@('-NoProfile','-NonInteractive','-ExecutionPolicy','Bypass','-File',
-        (Join-Path $PSScriptRoot 'Invoke-PlainWafAccessibility.ps1'),'-Origin',$Origin,'-Url',($Origin+'/index.php'),
-        '-UserDataDirOverride',$ProfilePath,'-WindowMode','offscreen','-TimeoutSeconds','25','-ReadOnly')
-    return Convert-NativeChildReceipt @(& ([string]$config.powershellExecutable) @arguments 2>$null)
-}
-
-function Invoke-NativeTwoFactorRecovery {
-    param($Child,[string]$Origin,[string]$Url,[string]$ProfilePath,[int]$TimeoutSeconds)
-    $output = [pscustomobject]@{handled=$false;resumeAllowed=$false;result=$Child}
-    if (-not (Test-NativeTwoFactorRecoveryOptIn $Origin) -or $null -eq $Child) { return $output }
-    $facts = Get-NativeSecurityFacts $Child
-    $hash = [string]$Child.profileBinding
-    if ($hash -cnotmatch '^[a-f0-9]{64}$' -or [string]$Child.accountKey -cne 'site-default' -or
-        ([string]$Child.origin -and [string]$Child.origin -cne $Origin) -or
-        ([string]$Child.failureCode -cne 'two_factor_required' -and [string]$Child.underlyingFailureCode -cne 'two_factor_required') -or
-        $null -eq $facts -or $facts.otpInputPresent -ne $true -or $facts.scopedOtpInputPresent -ne $true -or $facts.passwordInputPresent -ne $false -or
-        $facts.sameOrigin -ne $true -or $facts.pageContentAvailable -ne $true -or $facts.waf -ne $false) { return $output }
-    foreach ($name in @('verificationRoute','otpInputPresent','scopedOtpInputPresent','passwordInputPresent','sameOrigin','pageContentAvailable','waf')) {
-        if ($facts.($name) -isnot [bool]) { return $output }
-    }
-    if ($null -eq $script:nativeTwoFactorRecoveryInvoked) { $script:nativeTwoFactorRecoveryInvoked=@{} }
-    if ($script:nativeTwoFactorRecoveryInvoked.ContainsKey($Origin)) { return $output }
-    $script:nativeTwoFactorRecoveryInvoked[$Origin]=$true
-    $output.handled=$true
-    try {
-        $diagnostic=[pscustomobject]@{origin=$Origin;accountKey='site-default';profileBinding=$hash;
-            observedAt=[datetimeoffset]::UtcNow.ToString('o');failureCode=[string]$Child.failureCode;
-            underlyingFailureCode=[string]$Child.underlyingFailureCode;nativeSecurityDiagnostic=$facts}
-        $request=[pscustomobject]@{origin=$Origin;expectedProfileBinding=$hash;nativeDiagnostic=$diagnostic}
-        $lines=@(($request|ConvertTo-Json -Depth 5 -Compress)| & $node (Join-Path $PSScriptRoot 'Recover-NativePtTwoFactor.mjs') '--root' $root 2>$null)
-        $text=($lines -join [Environment]::NewLine).Trim().TrimStart([char]0xFEFF)
-        if (-not $text.StartsWith('{') -or -not $text.EndsWith('}')) { return $output }
-        $recovery=$text|ConvertFrom-Json -ErrorAction Stop
-        $meta=$recovery.nativeTwoFactorRecovery
-        if ($null -eq $meta -or $meta.attempted -isnot [bool] -or $meta.accepted -isnot [bool] -or
-            [string]$meta.reason -cnotmatch '^[a-z_]{1,80}$') { return $output }
-        $safeMeta=[pscustomobject]@{attempted=$meta.attempted;accepted=$meta.accepted;reason=[string]$meta.reason}
-        $Child|Add-Member -NotePropertyName nativeTwoFactorRecovery -NotePropertyValue $safeMeta -Force
-        $receipt=$recovery.readbackReceipt
-        if ($null -eq $receipt -or $receipt.origin -cne $Origin -or $receipt.profileBinding -cne $hash -or
-            $receipt.accountKey -cne 'site-default' -or $receipt.submissionAttempted -isnot [bool] -or $receipt.submissionAttempted -ne $false -or
-            $receipt.evidence.authoritative -isnot [bool] -or $receipt.evidence.authoritative -ne $true -or
-            $receipt.status -cnotin @('signed','already_signed','not_signed')) { return $output }
-        if ($receipt.status -ceq 'not_signed') {
-            if ($meta.accepted -ne $true) { return $output }
-            $reopen=Invoke-NativeTwoFactorReadOnlyReopen $Origin $ProfilePath
-            $inspection=$reopen.inspection
-            $security=Get-NativeSecurityFacts $reopen
-            if ($reopen.profileBinding -cne $hash -or $reopen.accountKey -cne 'site-default' -or
-                $reopen.submissionAttempted -isnot [bool] -or $reopen.submissionAttempted -ne $false -or
-                $inspection.securityVerification -isnot [bool] -or $inspection.securityVerification -ne $false -or
-                $inspection.sameOrigin -isnot [bool] -or $inspection.sameOrigin -ne $true -or
-                $inspection.siteBodyLoaded -isnot [bool] -or $inspection.siteBodyLoaded -ne $true -or
-                $inspection.waf -isnot [bool] -or $inspection.waf -ne $false -or
-                $inspection.loginRoute -isnot [bool] -or $inspection.loginRoute -ne $false -or
-                $security.otpInputPresent -isnot [bool] -or $security.otpInputPresent -ne $false -or
-                $security.scopedOtpInputPresent -isnot [bool] -or $security.scopedOtpInputPresent -ne $false -or
-                $security.passwordInputPresent -isnot [bool] -or $security.passwordInputPresent -ne $false) { return $output }
-            # The site's account menu can be hidden from UIA. This reopening
-            # proves the secondary challenge is gone; the separate API receipt
-            # and normal guard still supply the account/day submission proof.
-        }
-        $registered=Register-NativePtReadback $receipt
-        if ($registered.allow -isnot [bool] -or $registered.allow -ne $true -or
-            $registered.receiptAccepted -isnot [bool] -or $registered.receiptAccepted -ne $true -or
-            $registered.profileBinding -cne $hash -or $registered.accountKey -cne 'site-default' -or
-            $registered.submissionAttempted -isnot [bool] -or $registered.submissionAttempted -ne $false) { return $output }
-        $decision=Initialize-NativePtGuard -Root $root -Origin $Origin -Url $Url -ProfilePath $ProfilePath
-        if ($null -eq $decision -and $receipt.status -ceq 'not_signed' -and $meta.accepted -eq $true) {
-            $output.resumeAllowed=$true
-        } elseif ($null -ne $decision -and $decision.status -cin @('signed','already_signed') -and $decision.evidence.authoritative -eq $true) {
-            $decision|Add-Member -NotePropertyName nativeTwoFactorRecovery -NotePropertyValue $safeMeta -Force
-            $decision|Add-Member -NotePropertyName origin -NotePropertyValue $Origin -Force
-            $decision|Add-Member -NotePropertyName nativeGate -NotePropertyValue $true -Force
-            if ($Child.submissionAttempted -eq $true -or $Child.clicked -eq $true -or $Child.checkinClicked -eq $true -or $Child.checkinClickAttempted -eq $true) {
-                $decision|Add-Member -NotePropertyName submissionAttempted -NotePropertyValue $true -Force
-            }
-            $output.result=$decision
-        }
-    } catch { }
-    return $output
-}
-
 function Close-AutomationChrome {
     $targets = @(Get-AutomationChromeProcesses)
     $targetIds = @($targets.ProcessId)
@@ -821,44 +730,6 @@ foreach ($candidate in $items) {
                     $preflightResults += $loginRequired
                     continue
                 }
-            }
-            # An unknown prior navigation can block the execution branch before
-            # it gets a chance to observe today's real secondary verification.
-            # Read only the same bound profile; never infer it from hidden HTML.
-            if (-not $useMain -and $candidateOrigin -cne 'https://piggo.me' -and (Test-NativeTwoFactorRecoveryOptIn $candidateOrigin)) {
-                try {
-                    $probeArguments=@('-NoProfile','-NonInteractive','-ExecutionPolicy','Bypass','-File',
-                        (Join-Path $PSScriptRoot 'Invoke-PlainWafAccessibility.ps1'),'-Origin',$candidateOrigin,
-                        '-Url',($candidateOrigin+'/index.php'),'-UserDataDirOverride',$candidateProfile,
-                        '-WindowMode','offscreen','-TimeoutSeconds','25','-ReadOnly')
-                    $probeOutput=@(& ([string]$config.powershellExecutable) @probeArguments 2>$null)
-                    $probe=Convert-NativeChildReceipt $probeOutput
-                    if ($probe.status -cin @('signed','already_signed','not_signed') -and $probe.submissionAttempted -eq $false -and
-                        $probe.evidence.authoritative -eq $true -and $probe.profileBinding -ceq $script:NativePtGuard.profileBinding -and
-                        $probe.accountKey -ceq 'site-default') {
-                        $ack=Register-NativePtReadback $probe
-                        if ($ack.allow -eq $true -and $ack.receiptAccepted -eq $true) {
-                            $probeDecision=Initialize-NativePtGuard -Root $root -Origin $candidateOrigin -Url $candidateUrl -ProfilePath $candidateProfile
-                            if ($null -eq $probeDecision) { $eligibleItems+=$candidate;continue }
-                            if ($probeDecision.status -cin @('signed','already_signed') -and $probeDecision.evidence.authoritative -eq $true) {
-                                $probeDecision|Add-Member -NotePropertyName origin -NotePropertyValue $candidateOrigin -Force
-                                $probeDecision|Add-Member -NotePropertyName nativeGate -NotePropertyValue $true -Force
-                                $preflightResults+=$probeDecision;continue
-                            }
-                        }
-                    }
-                    $recoveryArguments=@{Child=$probe;Origin=$candidateOrigin;Url=$candidateUrl;
-                        ProfilePath=$candidateProfile;TimeoutSeconds=([int]$candidate.waitSeconds)}
-                    $recovered=Invoke-NativeTwoFactorRecovery @recoveryArguments
-                    if ($recovered.resumeAllowed) { $eligibleItems+=$candidate;continue }
-                    if ($recovered.handled -and $recovered.result.nativeGate -eq $true -and
-                        $recovered.result.status -cin @('signed','already_signed') -and $recovered.result.evidence.authoritative -eq $true) {
-                        $preflightResults+=$recovered.result;continue
-                    }
-                    if ($probe.nativeTwoFactorRecovery) {
-                        $decision|Add-Member -NotePropertyName nativeTwoFactorRecovery -NotePropertyValue $probe.nativeTwoFactorRecovery -Force
-                    }
-                } catch { }
             }
         }
         $decision | Add-Member -NotePropertyName origin -NotePropertyValue $candidateOrigin -Force
@@ -953,14 +824,17 @@ foreach ($item in $items) {
     if ([string]$item.action -eq 'checkin') {
         $checkinInspection = $null
         $checkinText = $null; $checkinExitCode = $null; $checkinTransportStage = 'transport'
-        $recoveryInfo=$null;$nativeSubmittedInThisItem=$false
-        $openBlocked = $null
-        for ($nativeAttempt=0; $nativeAttempt -lt 2; $nativeAttempt++) {
+        $nativeSubmittedInThisItem=$false
         if (Get-Command Request-DailyOpenSlot -ErrorAction SilentlyContinue) {
             $slot = Request-DailyOpenSlot -Origin $origin -Source 'prepare_native_checkin'
-            if ($slot.allowed -ne $true) { $openBlocked = $slot.decision; break }
+            if ($slot.allowed -ne $true) {
+                $openBlocked = $slot.decision
+                $openBlocked | Add-Member -NotePropertyName origin -NotePropertyValue $origin -Force
+                $openBlocked | Add-Member -NotePropertyName nativeGate -NotePropertyValue $true -Force
+                $preflightResults += $openBlocked
+                continue
+            }
         }
-        $checkinText=$null;$checkinExitCode=$null;$checkinTransportStage='transport'
         try {
             $powershellExecutable = (Get-Process -Id $PID).Path
             $checkinArguments = @(
@@ -980,24 +854,7 @@ foreach ($item in $items) {
         if ($null -eq $checkinInspection) { $checkinInspection = [pscustomobject]@{status='needs_attention';failureCode='submission_outcome_unknown';submissionAttempted=$true;retryable=$false;reason='原生执行器无结果，先只读核验'} }
         $nativeSubmittedInThisItem=$nativeSubmittedInThisItem -or $checkinInspection.submissionAttempted -eq $true -or
             $checkinInspection.clicked -eq $true -or $checkinInspection.checkinClicked -eq $true -or $checkinInspection.checkinClickAttempted -eq $true
-        if ($origin -ceq 'https://piggo.me' -and $config.nativePtTwoFactorRecovery) {
-            $recoveryArguments=@{Child=$checkinInspection;Origin=$origin;Url=$url;
-                ProfilePath=$profilePath;TimeoutSeconds=([int]$item.waitSeconds)}
-            $recovered=Invoke-NativeTwoFactorRecovery @recoveryArguments
-            $checkinInspection=$recovered.result
-            if ($checkinInspection.nativeTwoFactorRecovery) { $recoveryInfo=$checkinInspection.nativeTwoFactorRecovery }
-            if ($nativeAttempt -eq 0 -and $recovered.resumeAllowed) { continue }
-        }
-        if ($recoveryInfo) { $checkinInspection|Add-Member -NotePropertyName nativeTwoFactorRecovery -NotePropertyValue $recoveryInfo -Force }
         if ($nativeSubmittedInThisItem) { $checkinInspection|Add-Member -NotePropertyName submissionAttempted -NotePropertyValue $true -Force }
-        break
-        }
-        if ($null -ne $openBlocked) {
-            $openBlocked | Add-Member -NotePropertyName origin -NotePropertyValue $origin -Force
-            $openBlocked | Add-Member -NotePropertyName nativeGate -NotePropertyValue $true -Force
-            $preflightResults += $openBlocked
-            continue
-        }
         Write-NativeSecurityDiagnostic $origin $checkinInspection
         $checkinInspection = Invoke-NativePostActionReadback -Child $checkinInspection -Origin $origin -Url $url -ProfilePath $profilePath -TimeoutSeconds ([int]$item.waitSeconds)
         if ($checkinInspection.nativeGate -eq $true) {

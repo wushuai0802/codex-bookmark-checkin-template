@@ -135,6 +135,20 @@ test('an unavailable passive proof retains only code diagnostics and never reach
   }
 });
 
+test('the SPA journal preserves historical step-up attempts and still blocks a repeated unknown password login',async t=>{
+  const f=loginFixture(t,{unknown:true});
+  const old={origin:f.f.origin,accountKey:'site-default',profileBinding:f.f.profileBinding,
+    businessDate:f.f.clock().toISOString().slice(0,10),state:'unknown',attemptedAt:f.f.clock().toISOString()};
+  fs.mkdirSync(path.dirname(f.file),{recursive:true});
+  fs.writeFileSync(f.file,JSON.stringify({schemaVersion:1,attempts:[old]}));
+  const result=await recoverPiggoSpaLogin(f.args);
+  assert.equal(result.nativeTwoFactorRecovery.attempted,true);assert.equal(f.posts,1);
+  const journal=JSON.parse(fs.readFileSync(f.file));assert.deepEqual(journal.attempts[0],old);
+  assert.equal(journal.attempts[1].phase,'password_login');assert.equal(journal.attempts[1].state,'unknown');
+  assert.equal((await recoverPiggoSpaLogin(f.args)).nativeTwoFactorRecovery.reason,'daily_recovery_limit');
+  assert.equal(f.posts,1);assert.equal(f.reads,1);
+});
+
 test('observed Vue form accepts default GET/no action and autocomplete token lists without reading values',async()=>{
   for(const webauthn of [false,true])for(const action of [undefined,'/login','https://piggo.me/login']){
     const dom=piggoLoginDom({webauthn,action,invite:true}),page={url:()=> 'https://piggo.me/login',evaluate:dom.evaluate};

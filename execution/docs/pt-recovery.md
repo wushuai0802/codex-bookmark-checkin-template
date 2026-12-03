@@ -17,6 +17,15 @@ a separate checked readback and durable finish establish completion. All old
 PHP endpoints, other dates, automatic POST retries and unreviewed login or
 CAPTCHA flows are blocked. Private opt-ins must migrate before use.
 
+The retired PigGo PHP password-login and step-up consumers, their native CLI
+and the parent's PigGo-only recovery/retry branches have been removed. The
+shared authentication journal still reads historical `stepup` records and
+enforces the SPA's separate `password_login` daily budget without deleting
+prior attempts. Its private login opt-in and sealed Bitwarden schema-1 tuple,
+including `piggo-nexus-stepup-v1`, remain compatible. HDDolby keeps the same
+autofill firewall under the name `guardHddolbyPasswordAutofill`; HDDolby and
+HHCLUB retain their own authentication consumers.
+
 PigGo's supplied Vue login form has no method/action attributes, token-list
 `autocomplete` values (optionally including `webauthn`) and a default submit
 button. The form inspector accepts only the unique named username/password
@@ -50,7 +59,7 @@ setting `oauthExpectedAccountIds`; a missing/invalid binding remains
 account. `--runtime-root <dependency-root>` can resolve an existing Playwright
 installation without reading that runtime's private configuration.
 
-The native API reader recognizes a fresh, exact-origin redirect to login.php
+For the other Nexus sites, the native API reader recognizes a fresh, exact-origin redirect to login.php
 as expired authentication. It does not follow that redirect or create an
 attendance intent. A redirect after the attendance request preserves the
 unknown submission and cannot cause an automatic retry.

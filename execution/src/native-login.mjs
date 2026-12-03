@@ -1,5 +1,4 @@
 import { createRequire } from "node:module";
-import crypto from 'node:crypto';
 import fsSync from "node:fs";
 import fs from "node:fs/promises";
 import path from "node:path";
@@ -10,8 +9,7 @@ import { safeLogUrl } from "./security.mjs";
 import { isCredentialLoginRoute } from "./url-routes.mjs";
 import { classifyPageText, readPageTwoFactorStructure } from "./detector.mjs";
 import { recoverHhclubTwoFactorLogin, verifyHhclubNativeProfile,fillNexusBitwardenCredentials } from "./hhclub-two-factor-login.mjs";
-import {recoverPiggoPasswordLogin,piggoPasswordLoginEnabled,guardPiggoPasswordAutofill} from './native-pt-two-factor.mjs';
-import {readNativePtApiHeaderInContext,piggoNativePassiveContext} from './native-pt-api.mjs';
+import {guardHddolbyPasswordAutofill} from './native-pt-two-factor.mjs';
 import {waitForNativePasswordLoginPage} from './login-recovery.mjs';
 import {recoverPiggoSpaLogin} from './piggo-login.mjs';
 import {bounded} from './bounded-wait.mjs';
@@ -78,7 +76,7 @@ try {
     const {runHddolbyNativeFlow}=await import('./hddolby-native-flow.mjs');
     console.log(JSON.stringify(await runHddolbyNativeFlow({root:rootDirectory,config,profile:actualProfile,port,page,mode:nativeMode})));
   }else{
-  if(piggoPasswordLoginEnabled(config,expectedOrigin)||hddolbyLogin)await guardPiggoPasswordAutofill(page,expectedOrigin);
+  if(hddolbyLogin)await guardHddolbyPasswordAutofill(page,expectedOrigin);
   await page.waitForLoadState("domcontentloaded", { timeout: 10000 }).catch(() => {});
   await page.waitForLoadState("networkidle", { timeout: 10000 }).catch(() => {});
   await acceptConfiguredLoginTerms(page, expectedOrigin, config);
@@ -159,9 +157,7 @@ try {
         ? await waitForLoginSubmitEnabled(page, submit, expectedOrigin, config)
         : false;
       if (submit && challengeReady && submitReady) {
-        let assisted = await recoverHhclubTwoFactorLogin({root:rootDirectory,origin:expectedOrigin,config,page,
-          profile:actualProfile,submit:()=>submit.click(),profileProof:()=>verifyHhclubNativeProfile(actualProfile,port)});
-        if(!assisted.handled)assisted=await recoverPiggoPasswordLogin({root:rootDirectory,origin:expectedOrigin,page,
+        const assisted = await recoverHhclubTwoFactorLogin({root:rootDirectory,origin:expectedOrigin,config,page,
           profile:actualProfile,submit:()=>submit.click(),profileProof:()=>verifyHhclubNativeProfile(actualProfile,port)});
         if (assisted.handled) {
           twoFactorRecovery = assisted;
@@ -248,15 +244,6 @@ try {
     && !isCredentialLoginRoute(finalLocation.href)
     && !visiblePassword) {
     status = "logged_in";
-  }
-  if(expectedOrigin==='https://piggo.me'&&status==='logged_in'&&config.ptReadOnlyPolicies?.[expectedOrigin]?.nativeApiHeaderFallback===true){
-    const key=process.platform==='win32'?actualProfile.toLowerCase():actualProfile;
-    const verified=await readNativePtApiHeaderInContext({root:rootDirectory,origin:expectedOrigin,context:piggoNativePassiveContext(page),
-      expectedProfileBinding:crypto.createHash('sha256').update(key).digest('hex'),
-      profileProof:()=>verifyHhclubNativeProfile(actualProfile,port)});
-    if(!['already_signed','not_signed'].includes(verified.status)||verified.evidence?.authoritative!==true){
-      status='needs_attention';failureCode=verified.status==='login_required'?'login_required':'two_factor_required';
-    }
   }
   if (status === "logged_in") await page.waitForTimeout(3000);
   console.log(JSON.stringify({
