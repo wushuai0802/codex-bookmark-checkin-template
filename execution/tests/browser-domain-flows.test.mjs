@@ -103,16 +103,16 @@ test("processTarget 对 PT 目标在首候选 index.php 网络暂不可用时绝
   const visited = [];
   const context = {
     newPage: async () => ({
-      url: () => "https://dstudio.me/index.php",
+      url: () => "https://tracker.example/index.php",
       close: async () => {},
     }),
   };
   const target = {
-    origin: "https://dstudio.me",
-    title: "Depth Studio 签到",
-    folderNames: ["PT白名单"],
-    candidates: ["https://dstudio.me/index.php", "https://dstudio.me/attendance.php"],
-    allowedOrigins: ["https://dstudio.me"],
+    origin: "https://tracker.example",
+    title: "Synthetic PT Site",
+    folderNames: ["PT"],
+    candidates: ["https://tracker.example/index.php", "https://tracker.example/attendance.php"],
+    allowedOrigins: ["https://tracker.example"],
   };
   const result = await browserFacade.processTarget(
     context,
@@ -132,7 +132,7 @@ test("processTarget 对 PT 目标在首候选 index.php 网络暂不可用时绝
       },
     },
   );
-  assert.deepEqual(visited, ["https://dstudio.me/index.php"]);
+  assert.deepEqual(visited, ["https://tracker.example/index.php"]);
   assert.equal(result.status, "deferred");
   assert.equal(result.retryCause, "upstream_unavailable");
   assert.equal(result.submissionAttempted, false);
