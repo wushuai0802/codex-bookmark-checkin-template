@@ -1517,6 +1517,20 @@ export function shouldRefreshAutomationContext(result) {
     && result.siteCondition !== 'site_maintenance';
 }
 
+export function shouldStopCandidateLoop(result, { isPtTarget = false } = {}) {
+  return Boolean(
+    isTerminalResult(result)
+    || result?.submissionAttempted === true
+    || result?.u2Diagnostics
+    || bookmarkReviewRequired(result)
+    || (isPtTarget && (
+      result?.failureCode === "site_maintenance"
+      || result?.status === "deferred"
+      || result?.status === "error"
+    )),
+  );
+}
+
 export async function launchAutomationContext(config) {
   await fs.access(config.chromeExecutable);
   const directHosts = [...new Set((config.directConnectionOrigins ?? []).flatMap((value) => {
@@ -1565,20 +1579,6 @@ export async function launchAutomationContext(config) {
     throw error;
   }
   return context;
-}
-
-export function shouldStopCandidateLoop(result, { isPtTarget = false } = {}) {
-  return Boolean(
-    isTerminalResult(result)
-    || result?.submissionAttempted === true
-    || result?.u2Diagnostics
-    || bookmarkReviewRequired(result)
-    || (isPtTarget && (
-      result?.failureCode === "site_maintenance"
-      || result?.status === "deferred"
-      || result?.status === "error"
-    )),
-  );
 }
 
 export async function processTarget(context, target, config, qaRules, logDirectory, {
