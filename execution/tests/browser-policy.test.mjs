@@ -247,10 +247,10 @@ test('daily page success attempts same-day evidence capture without PT-only mode
 
 test('native status and post-submit captcha evidence require current-day signals',async()=>{
   const native=await fs.readFile(path.join(root,'src','native-browser-inspect.mjs'),'utf8');
-  const browser=await fs.readFile(path.join(root,'src','browser.mjs'),'utf8');
+  const openCd=await fs.readFile(path.join(root,'src','opencd-captcha-flow.mjs'),'utf8');
   assert.match(native,/ptPageEvidence\(\{origin:expectedOrigin,url:page\.url\(\),bodyText:snapshot\.bodyText/);
   assert.match(native,/allowUndatedActionText:false/);
-  assert.match(browser,/statusSignal:'submitted_success_response'/);
+  assert.match(openCd,/statusSignal:\s*['"]submitted_success_response['"]/);
 });
 
 test("跳转登录页时执行上下文销毁会恢复为登录失效", async () => {
