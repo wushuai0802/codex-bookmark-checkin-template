@@ -11,7 +11,7 @@
 | 现役 | 246 |
 | 运维手动 | 67 |
 | 历史审计 | 4 |
-| 待确认 | 46 |
+| 待确认 | 45 |
 
 ## 四个基准模块核对
 
@@ -268,7 +268,6 @@
 | `observation/scripts/Sync-PhaseTiming.ps1` | 现役 | observation/scripts/Sync-ShadowPublication.ps1:3 (ps-call) |
 | `observation/scripts/Sync-ShadowPublication.ps1` | 现役 | observation/scripts/Sync-NasShadow.ps1:152 (ps-call) |
 | `observation/scripts/Sync-Transport.ps1` | 现役 | observation/scripts/Sync-OperationsSupport.ps1:3 (ps-join) |
-| `observation/scripts/__pycache__/harvest-observe.cpython-314.pyc` | 待确认 | 未见生产可达或明确人工用途；缺少足够的退役依据。 |
 | `observation/scripts/adopt-v2-checkin.mjs` | 历史审计 | 旧 V2 adoption 一次性迁移；project-structure.md 的迁移保留边界，未见现行入口或人工命令。 |
 | `observation/scripts/archive-history.mjs` | 运维手动 | 人工用法见 docs/release-and-recovery.md |
 | `observation/scripts/audit-migration.mjs` | 运维手动 | 安装/恢复/诊断人工工具；用途由文件入口实现确认。 |
