@@ -373,3 +373,17 @@ test('a precise same-profile formal outcome confirms completion without relabeli
     fallbackReport:{...args.fallbackReport,sites:[{...args.fallbackReport.sites[0],evidence:{...args.fallbackReport.sites[0].evidence,profileBinding:'b'.repeat(64)}}]}}).sites[0];
   assert.equal(noCurrentBinding.evidenceState,'verification_pending');
 });
+
+test('a same-profile legacy-checkin reviewed passive receipt confirms completion after an earlier supplement unknown',()=>{
+  const origin='https://pt.example',businessDate='2026-10-09',generatedAt='2026-10-09T04:00:00Z',profileBinding='a'.repeat(64);
+  const base={businessDate,generatedAt,planTargets:[{origin,folderNames:['example-pt-folder']}],
+    tasks:[{taskId,origin,accountRef,profileBinding,observedStatus:'already_signed',submissionAttempted:false}],
+    receipts:[{taskId,observedAt:'2026-10-09T03:00:00Z',evidence:{source:'api',authoritative:true,businessDate,confirmedAt:'2026-10-09T03:00:00Z',profileBinding,evidenceScope:'site_account_day',readSafety:'reviewed_passive'}}],
+    fallbackReport:{source:'execution-supplement',businessDate,sites:[{origin,accountRef,status:'needs_attention',submissionAttempted:true,failureCode:'submission_outcome_unknown',observedAt:'2026-10-09T01:00:00Z',
+      evidence:{source:'none',authoritative:false,businessDate,profileBinding,evidenceScope:'site_account_day'}}]}};
+  const confirmed=buildPtStatus(base).sites[0];
+  assert.equal(confirmed.evidenceState,'confirmed');
+  assert.equal(confirmed.reconciledFromUnknown,true);
+  const unreviewed=buildPtStatus({...base,receipts:[{...base.receipts[0],evidence:{...base.receipts[0].evidence,readSafety:undefined}}]}).sites[0];
+  assert.equal(unreviewed.evidenceState,'verification_pending');
+});

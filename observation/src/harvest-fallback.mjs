@@ -388,6 +388,7 @@ const alreadyAttempted=(state,candidate,recoveredAtByAccount={},now=new Date())=
     (item.accountKey??'site-default')===candidate.accountKey);
   // A recovery signal wakes a bounded read-only recheck. It does not prove login.
   if(attempts.filter(item=>!['deferred_busy','deferred_preflight'].includes(item.state)).length>=3)return true;
+  if(attempts.filter(item=>item.state==='deferred_preflight'&&item.outcome?.retryCause==='native_readback_unavailable').length>=8)return true;
   if(attempts.some(item=>harvestWaitAttempt(item)&&item.harvestWakeup!==true&&
     (!item.nextEligibleAt||Date.parse(item.nextEligibleAt)<=now.getTime())))return false;
   return attempts.some(item=>item.origin===candidate.origin&&
@@ -731,7 +732,7 @@ export async function runHarvestFallback({root=path.resolve('.'),harvest,catalog
           writeAtomic(stateFile,state);
           throw Error('Native PT engine result profile disagrees with the passive account binding');
         }
-        if(result.retryCause==='harvest_waiting'&&result.submissionAttempted===false){
+        if(['harvest_waiting','native_readback_unavailable'].includes(result.retryCause)&&result.submissionAttempted===false){
           attempt.state='deferred_preflight';attempt.submissionState='not_submitted';
           attempt.nextEligibleAt=result.nextEligibleAt??new Date(receivedAt.getTime()+30*60_000).toISOString();
         }

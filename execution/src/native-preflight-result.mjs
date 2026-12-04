@@ -58,12 +58,15 @@ export function nativePreflightFailure(preflight) {
     preflight?.status === "managed_challenge" ||
     preflight?.inspectionStatus === "managed_challenge"
   );
+  const unsubmitted = preflight?.submissionAttempted === false &&
+    !['clicked', 'checkinClicked', 'checkinClickAttempted'].some((key) => preflight?.[key] === true);
   return {
     retryCause: challenge ? "managed_challenge_timeout" : "native_readback_unavailable",
     reason: recoveryMessage(recovery)??(preflight?.reason || (challenge
       ? "无调试原生 Chrome 仍停留在安全验证页"
       : "自动验收未取得页面结果，签到状态尚未确认")),
     inspectionStatus,
+    ...(unsubmitted ? { submissionAttempted: false } : {}),
     ...(preflight?.failureCode ? { failureCode: preflight.failureCode } : {}),
     ...(preflight?.diagnosticStage ? { diagnosticStage: preflight.diagnosticStage } : {}),
     ...(recovery?{nativeTwoFactorRecovery:recovery}:{}),

@@ -235,7 +235,17 @@ export async function notificationVerdict({root,report,now=new Date(),reconcilia
       return override?{...receipt,status:override.status,observedAt:override.evidence.confirmedAt,evidence:override.evidence}:receipt;
     })};
     const projected=verdictSnapshot(snapshot,{now}),verdict=dayVerdict(projected,{now});
-    const ids=new Set(verdict.items.filter(item=>!['done','paused','noFeature'].includes(item.class)).map(item=>item.taskId));
+    const actionIds=new Set(verdict.items.filter(item=>item.class==='actionNeeded').map(item=>item.taskId));
+    const verifyingIds=new Set(verdict.items.filter(item=>item.class==='verifying').map(item=>item.taskId));
+    const blockedSinceByOrigin=new Map((snapshot.ptStatus?.sites??[])
+      .filter(site=>/^\d{4}-\d{2}-\d{2}$/.test(site.recovery?.blockedSince??'')&&site.recovery.blockedSince<day(now))
+      .map(site=>[site.origin,site.recovery.blockedSince]));
+    const uniqueSites=(idSet,requirePrior)=>Array.from(new Map(
+      projected.tasks.filter(task=>idSet.has(task.taskId)&&(!requirePrior||blockedSinceByOrigin.has(task.origin)))
+        .map(task=>[task.origin,{origin:task.origin,...(blockedSinceByOrigin.has(task.origin)?{blockedSince:blockedSinceByOrigin.get(task.origin)}:{})}])
+    ).values()).sort((a,b)=>a.origin.localeCompare(b.origin));
+    const longUnsettledSites=uniqueSites(actionIds,true);
+    const verifyingSites=uniqueSites(verifyingIds,false);
     return {dayVerdict:verdict,verdictScope:scope,
       harvestOutage:scope==='authorized_workload'&&typeof harvestOutage==='function'?harvestOutage(snapshot,{now}):null,
       verdictTasks:projected.tasks.map(task=>({taskId:task.taskId,origin:task.origin,
@@ -243,8 +253,9 @@ export async function notificationVerdict({root,report,now=new Date(),reconcilia
         ...((item=>item?.reasonCode?{dayReasonCode:item.reasonCode,daySummary:item.summary}:{})(verdict.items.find(item=>item.taskId===task.taskId)))})),
       identityConflict:snapshot.businessDate===day(now)&&[...(snapshot.receipts??[]),...projected.tasks].some(item=>
         dated(item.observedAt??item.evidence?.confirmedAt,day(now),now)&&(item.evidence?.verification==='identity_conflict'||item.condition==='identity_conflict')),
-      longUnsettled:projected.tasks.filter(task=>ids.has(task.taskId)&&(snapshot.ptStatus?.sites??[]).some(site=>
-        site.origin===task.origin&&site.recovery?.blockedSince<day(now))).length};
+      longUnsettled:longUnsettledSites.length,
+      longUnsettledSites,
+      verifyingSites};
   }catch{return {};}
 }
 

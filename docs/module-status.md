@@ -100,7 +100,7 @@
 | `execution/scripts/Run-Checkin.ps1` | 现役 | execution/scripts/Start-UserScheduler.ps1:638 (ps-join) |
 | `execution/scripts/Run-HiddenPowerShell.vbs` | 现役 | 生产入口（架构调用链） |
 | `execution/scripts/Run-NativePtApiCheckin.mjs` | 现役 | execution/scripts/Prepare-NativeWafSession.ps1:808 (ps-join) |
-| `execution/scripts/Run-PtSupplement.mjs` | 现役 | observation/src/pt-site-execution.mjs:99 (node-path) |
+| `execution/scripts/Run-PtSupplement.mjs` | 现役 | observation/src/pt-site-execution.mjs:102 (node-path) |
 | `execution/scripts/RunLock.ps1` | 现役 | execution/scripts/Run-Checkin.ps1:21 (ps-call) |
 | `execution/scripts/Safe-UIAutomation.ps1` | 现役 | execution/scripts/Invoke-PlainSavedPasswordAccessibility.ps1:30 (ps-call) |
 | `execution/scripts/Scan-PublicSafety.ps1` | 运维手动 | 人工用法见 execution/README.md |
@@ -422,7 +422,7 @@
 | `observation/src/captcha-solver.mjs:86` | node-process | 否 | 子进程命令/参数由函数或配置提供，不能静态展开 |
 | `observation/src/isolated-browser-worker.mjs:32` | node-process | 否 | 子进程命令/参数由函数或配置提供，不能静态展开 |
 | `observation/src/legacy-engine.mjs:155` | node-process | 是 | 子进程命令/参数由函数或配置提供，不能静态展开 |
-| `observation/src/pt-site-execution.mjs:122` | node-process | 是 | 子进程命令/参数由函数或配置提供，不能静态展开 |
+| `observation/src/pt-site-execution.mjs:125` | node-process | 是 | 子进程命令/参数由函数或配置提供，不能静态展开 |
 | `tools/doctor.mjs:294` | node-process | 是 | 子进程命令/参数由函数或配置提供，不能静态展开 |
 | `tools/private-value-scan.mjs:138` | node-process | 是 | 子进程命令/参数由函数或配置提供，不能静态展开 |
 | `tools/test-runner.mjs:15` | literal-script | 否 | 路径根或目标不唯一 |

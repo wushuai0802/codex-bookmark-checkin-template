@@ -145,7 +145,21 @@ function Invoke-DailyDigest([switch]$OutageOnly) {
                     $text += "`n• $(Get-DigestSiteName $task)：$reason"
                 }
             }
-            if ($notificationView.longUnsettled -gt 0) { $text += "`n`n长期未结 $($notificationView.longUnsettled) 个，详见面板" }
+            $verifyingSites = @($notificationView.verifyingSites)
+            if ($verifyingSites.Count) {
+                $text += "`n`n核验中（暂无需处理）"
+                foreach ($site in $verifyingSites) {
+                    $historyNote = if ([string]$site.blockedSince -match '^\d{4}-(\d{2}-\d{2})$') { "（含 $($Matches[1]) 历史未确认记录）" } else { '' }
+                    $text += "`n• $(Get-DigestSiteName $site)：自动核验中$historyNote"
+                }
+            }
+            if ($notificationView.longUnsettled -gt 0) {
+                $text += "`n`n长期未结 $($notificationView.longUnsettled) 个，详见面板"
+                foreach ($site in @($notificationView.longUnsettledSites)) {
+                    $since = if ([string]$site.blockedSince -match '^\d{4}-(\d{2}-\d{2})$') { "（自 $($Matches[1])）" } else { '' }
+                    $text += "`n• $(Get-DigestSiteName $site)$since"
+                }
+            }
             $payload.summary = Limit-DigestText $text
             $payload.eventKey = $prefix
             if ($finalToday -and $shanghaiNow.TimeOfDay -ge $digestAt -and

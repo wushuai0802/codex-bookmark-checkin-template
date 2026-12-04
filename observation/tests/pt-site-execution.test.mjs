@@ -141,3 +141,22 @@ test('child receives the exact origin and lease; busy lock is retryable without 
     });
   }
 });
+
+test('projectPtSiteResult accepts explicit unsubmitted native_readback_unavailable deferrals without marking outcome unknown',()=>{
+  const observedAt='2026-12-04T00:11:53.000Z',nextEligibleAt='2026-12-04T00:41:53.000Z';
+  const projected=projectPtSiteResult({
+    origin:'https://pt.example',status:'deferred',retryCause:'native_readback_unavailable',
+    failureCode:'native_readback_unavailable',submissionAttempted:false,observedAt,nextEligibleAt,
+    evidence:{source:'none',authoritative:false,summary:'proxy mismatch'},
+  },'https://pt.example');
+  assert.equal(projected.status,'unknown');
+  assert.equal(projected.retryCause,'native_readback_unavailable');
+  assert.equal(projected.failureCode,'native_readback_unavailable');
+  assert.equal(projected.submissionAttempted,false);
+  assert.equal(projected.nextEligibleAt,nextEligibleAt);
+  assert.equal(projected.evidence.authoritative,false);
+  assert.throws(()=>projectPtSiteResult({
+    origin:'https://pt.example',status:'deferred',retryCause:'native_readback_unavailable',observedAt,
+    evidence:{source:'none',authoritative:false},
+  },'https://pt.example'),/invalid PT site result/);
+});

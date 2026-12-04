@@ -55,23 +55,26 @@ const safety=new Set(['reviewed_passive','attendance_page_risk','unknown']);
 const dayAt=value=>new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Shanghai'}).format(new Date(value));
 
 export function projectPtSiteResult(value,origin){
-  // The mature engine can stop before submission at the Harvest gate. Keep
-  // that explicit no-write receipt instead of throwing it into uncertainty.
-  const harvestWait=value?.status==='deferred'&&value.retryCause==='harvest_waiting'&&
+  // The mature engine can stop before submission at the Harvest gate or on an
+  // explicit non-writing preflight guard (e.g. main-Chrome proxy conflict).
+  // Keep that explicit no-write receipt instead of throwing it into uncertainty.
+  const deferredNoWrite=value?.status==='deferred'&&
+    (value.retryCause==='harvest_waiting'||
+      value.retryCause==='native_readback_unavailable'&&value.failureCode==='native_readback_unavailable')&&
     value.submissionAttempted===false&&value.submissionOutcomeUnknown!==true;
-  if(value?.origin!==origin||!statuses.has(value.status)&&!harvestWait||!Number.isFinite(Date.parse(value.observedAt)))throw Error('invalid PT site result');
+  if(value?.origin!==origin||!statuses.has(value.status)&&!deferredNoWrite||!Number.isFinite(Date.parse(value.observedAt)))throw Error('invalid PT site result');
   const evidence=value.evidence??{};
   const observed=Date.parse(value.observedAt),confirmed=Date.parse(evidence.confirmedAt??'');
   const dated=(!evidence.confirmedAt||(Number.isFinite(confirmed)&&confirmed<=observed+60_000&&
     dayAt(confirmed)===dayAt(observed)))&&(!evidence.businessDate||evidence.businessDate===dayAt(observed));
-  const authoritative=!harvestWait&&evidence.authoritative===true&&dated&&sources.has(evidence.source)&&evidence.source!=='none'&&value.submissionOutcomeUnknown!==true;
-  const status=harvestWait?'unknown':value.submissionOutcomeUnknown===true?'needs_attention':
+  const authoritative=!deferredNoWrite&&evidence.authoritative===true&&dated&&sources.has(evidence.source)&&evidence.source!=='none'&&value.submissionOutcomeUnknown!==true;
+  const status=deferredNoWrite?'unknown':value.submissionOutcomeUnknown===true?'needs_attention':
     ['signed','already_signed','not_signed','not_available'].includes(value.status)&&!authoritative?'unknown':value.status;
   const u2Diagnostics=origin==='https://u2.dmhy.org'?projectU2Diagnostics(value.u2Diagnostics):undefined;
   return {origin,status,observedAt:new Date(value.observedAt).toISOString(),
     ...projectPtDiagnostic(value),
     ...(u2Diagnostics?{u2Diagnostics}:{}),
-    ...(value.retryCause==='harvest_waiting'&&value.submissionAttempted===false?{retryCause:'harvest_waiting',
+    ...(deferredNoWrite?{retryCause:value.retryCause,
       ...(Number.isFinite(Date.parse(value.nextEligibleAt))?{nextEligibleAt:new Date(value.nextEligibleAt).toISOString()}:{})}:{}),
     ...(modes.has(value.operationMode)?{operationMode:value.operationMode}:{}),
     ...(safety.has(value.readSafety)?{readSafety:value.readSafety}:{}),
