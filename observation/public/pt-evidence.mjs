@@ -3,7 +3,7 @@ import {siteFaultCodes} from './checkin-contract.generated.mjs';
 // Shared evidence predicates; these functions only read published observations.
 export function currentBoundCompletion(site,businessDate,{passiveOnly=false}={}){
   const positive=site?.effective,proof=positive?.evidence??{};
-  const passive=positive?.source==='execution-supplement'&&proof.readSafety==='reviewed_passive'&&positive?.submissionAttempted===false;
+  const passive=['execution-supplement','legacy-checkin'].includes(positive?.source)&&proof.readSafety==='reviewed_passive'&&positive?.submissionAttempted===false;
   const formal=positive?.submissionAttempted===true&&positive?.failureCode!=='submission_outcome_unknown';
   return positive?.fresh===true&&positive.authoritative===true&&['signed','already_signed'].includes(positive.status)&&!site.discrepancy&&
     ['execution-supplement','legacy-checkin'].includes(positive.source)&&

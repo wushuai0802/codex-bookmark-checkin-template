@@ -55,3 +55,20 @@ test("hidden native windows are discovered by isolated profile process IDs", asy
   assert.match(source, /SW_SHOWNOACTIVATE/);
   assert.doesNotMatch(source, /MainWindowHandle -ne 0/);
 });
+
+test("nativePreflightFailure preserves explicit unsubmitted flag only when no click occurred", () => {
+  const clean = nativePreflightFailure({
+    status: "unconfirmed",
+    failureCode: "native_readback_unavailable",
+    submissionAttempted: false,
+  });
+  assert.equal(clean.submissionAttempted, false);
+  assert.equal(clean.retryCause, "native_readback_unavailable");
+  const clicked = nativePreflightFailure({
+    status: "unconfirmed",
+    failureCode: "native_readback_unavailable",
+    submissionAttempted: false,
+    clicked: true,
+  });
+  assert.equal(clicked.submissionAttempted, undefined);
+});

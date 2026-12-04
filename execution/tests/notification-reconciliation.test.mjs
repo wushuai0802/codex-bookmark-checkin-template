@@ -658,3 +658,24 @@ test('a site migration still reports while unrelated Harvest sites are waiting',
   assert.equal(preview.waitingPendingCount,1);assert.notEqual(preview.deferred,true);
   assert.match(preview.summary,/站点地址已变化/);
 });
+
+test('daily digest separates auto-verifying sites with historical audit records from action-needed long-unsettled sites',t=>{
+  const f=digestSandbox(t);
+  f.snapshot.ptStatus.sites.push({
+    origin:f.report.results[1].origin,
+    recovery:{code:'prior_outcome_unknown',blockedSince:'2026-10-29',summary:'2026-10-29 的历史执行结果未确认'},
+  });
+  f.save();
+  const verifyingOut=f.run('2026-10-31T03:05:00Z',['-Preview']);
+  assert.equal(verifyingOut.dayVerdict.counts.verifying,1);
+  assert.equal(verifyingOut.dayVerdict.counts.actionNeeded,0);
+  assert.doesNotMatch(verifyingOut.summary,/长期未结/);
+  assert.match(verifyingOut.summary,/核验中（暂无需处理）/);
+  assert.match(verifyingOut.summary,/自动核验中（含 10-29 历史未确认记录）/);
+
+  f.mark(1,{status:'login_required',retryable:false});
+  const actionOut=f.run('2026-10-31T03:05:00Z',['-Preview']);
+  assert.equal(actionOut.dayVerdict.counts.actionNeeded,1);
+  assert.match(actionOut.summary,/长期未结 1 个，详见面板/);
+  assert.match(actionOut.summary,/（自 10-29）/);
+});
