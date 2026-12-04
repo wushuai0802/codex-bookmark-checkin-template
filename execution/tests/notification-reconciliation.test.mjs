@@ -336,8 +336,8 @@ function sandbox(t,now=new Date()){
     commitDashboardGeneration({snapshot:fixture.snapshot,snapshotFile:path.join(controller,'outputs/shadow-beta-snapshot.json'),ledgerFile});
   };publish();
   fs.writeFileSync(path.join(root,'config/config.json'),JSON.stringify({nodeExecutable:process.execPath,notification:{mode:'none',policy:'per_change'}}));
-  const preview=()=>JSON.parse(execFileSync('pwsh.exe',['-NoProfile','-NonInteractive','-File',path.join(root,'scripts/Submit-UnifiedCheckinReport.ps1'),
-    '-ReportPath',reportFile,'-Preview'],{encoding:'utf8',windowsHide:true,timeout:30_000,stdio:['ignore','pipe','pipe']}).trim());
+  const preview=(at=now)=>JSON.parse(execFileSync('pwsh.exe',['-NoProfile','-NonInteractive','-File',path.join(root,'scripts/Submit-UnifiedCheckinReport.ps1'),
+    '-ReportPath',reportFile,'-NowUtc',new Date(at).toISOString(),'-Preview'],{encoding:'utf8',windowsHide:true,timeout:30_000,stdio:['ignore','pipe','pipe']}).trim());
   return {...fixture,root,controller,reportFile,publish,preview,cache:path.join(root,'data/notification-reconciliation',fixture.date+'.json')};
 }
 
@@ -613,9 +613,9 @@ test('expired waiting becomes actionable again instead of suppressing recovery i
   assert.match(preview.summary,/fallback\.example/);assert.match(preview.summary,/尚无当日权威签到证据/);
 });
 
-function expireBeforePublication(f,minutesAgo=1){
+function expireBeforePublication(f,minutesAgo=1,nowMs=Date.now()){
   const site=addWaiting(f),window=f.snapshot.ptStatus.harvestWindow;
-  const deadline=Date.now()-minutesAgo*60000;
+  const deadline=nowMs-minutesAgo*60000;
   window.referenceAt=new Date(deadline-30*60000).toISOString();
   window.deadlineAt=new Date(deadline).toISOString();
   window.observedAt=new Date(deadline-25*60000).toISOString();
@@ -623,28 +623,30 @@ function expireBeforePublication(f,minutesAgo=1){
 }
 
 test('a notification racing the Harvest publication defers, then uses the new receipt without another signing run',async t=>{
-  const f=sandbox(t);addMaintenance(f);const site=expireBeforePublication(f);
+  const fixedNow=new Date('2026-10-31T04:00:00Z');
+  const f=sandbox(t,fixedNow);addMaintenance(f);const site=expireBeforePublication(f,1,fixedNow.getTime());
   f.publish();fs.writeFileSync(f.reportFile,JSON.stringify(f.report));const before=fs.readFileSync(f.reportFile);
-  const preview=f.preview();assert.equal(preview.synchronizationPendingCount,1);assert.equal(preview.deferred,true);
+  const preview=f.preview(fixedNow);assert.equal(preview.synchronizationPendingCount,1);assert.equal(preview.deferred,true);
   assert.equal(preview.enqueued,false);assert.equal(preview.problemCount,1);assert.equal(preview.businessComplete,false);
   assert.doesNotMatch(preview.summary,/需处理|fallback\.example：/);
   const config=JSON.parse(fs.readFileSync(path.join(f.root,'config/config.json')));config.notification.mode='command';
   fs.writeFileSync(path.join(f.root,'config/config.json'),JSON.stringify(config));
   const run=()=>JSON.parse(execFileSync('pwsh.exe',['-NoProfile','-NonInteractive','-File',path.join(f.root,'scripts/Submit-UnifiedCheckinReport.ps1'),
-    '-ReportPath',f.reportFile],{encoding:'utf8',windowsHide:true,timeout:30000}).trim());
+    '-ReportPath',f.reportFile,'-NowUtc',fixedNow.toISOString()],{encoding:'utf8',windowsHide:true,timeout:30000}).trim());
   assert.equal(run().deferred,true);assert.equal(fs.existsSync(path.join(f.root,'data/notification-outbox')),false);
-  site.effective={status:'signed',fresh:true,authoritative:true,observedAt:new Date().toISOString(),
-    evidence:{source:'harvest',authoritative:true,businessDate:f.date,confirmedAt:new Date().toISOString()}};
-  f.snapshot.ptStatus.harvestWindow=null;f.snapshot.generatedAt=new Date().toISOString();f.publish();
+  site.effective={status:'signed',fresh:true,authoritative:true,observedAt:fixedNow.toISOString(),
+    evidence:{source:'harvest',authoritative:true,businessDate:f.date,confirmedAt:fixedNow.toISOString()}};
+  f.snapshot.ptStatus.harvestWindow=null;f.snapshot.generatedAt=fixedNow.toISOString();f.publish();
   const synchronized=run();assert.equal(synchronized.synchronizationPendingCount,0);assert.equal(synchronized.enqueued,true);
   assert.equal(synchronized.status,'success');assert.match(synchronized.summary,/今日完成 2 项/);
-  assert.deepEqual(fs.readFileSync(f.reportFile),before);assert.equal((await reconcileNotification({root:f.root,report:f.report})).syncPending,null);
+  assert.deepEqual(fs.readFileSync(f.reportFile),before);assert.equal((await reconcileNotification({root:f.root,report:f.report,now:fixedNow})).syncPending,null);
 });
 
 test('a lost publication reports a bounded sync delay, retaining actual login failures and unknown submissions',t=>{
-  const f=sandbox(t);expireBeforePublication(f,6);f.snapshot.ptStatus.sites.shift();
+  const fixedNow=new Date('2026-10-31T04:00:00Z');
+  const f=sandbox(t,fixedNow);expireBeforePublication(f,6,fixedNow.getTime());f.snapshot.ptStatus.sites.shift();
   f.report.results[0]={...f.report.results[0],status:'login_required',failureCode:'login_required',submissionAttempted:false};
-  f.publish();fs.writeFileSync(f.reportFile,JSON.stringify(f.report));const preview=f.preview();
+  f.publish();fs.writeFileSync(f.reportFile,JSON.stringify(f.report));const preview=f.preview(fixedNow);
   assert.equal(preview.synchronizationPendingCount,1);assert.notEqual(preview.deferred,true);
   assert.equal(preview.verificationPendingCount,1);assert.match(preview.summary,/登录恢复 1/);
   assert.match(preview.summary,/等待状态同步 1/);assert.match(preview.summary,/状态更新延迟/);
