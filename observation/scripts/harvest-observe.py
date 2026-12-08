@@ -27,19 +27,47 @@ def classify(message):
     return 'unknown'
 
 
+_SCHEDULE_TABLE_PAIRS = (
+    ('ptkit_schedule_task', 'ptkit_schedule_result'),
+    ('harvest_schedule_task', 'harvest_schedule_result'),
+)
+
+
+def resolve_schedule_tables(conn):
+    """Detect ptkit-go schedule tables first, falling back to legacy go-harvest tables."""
+    existing = {
+        row[0]
+        for row in conn.execute(
+            "SELECT name FROM sqlite_master WHERE type='table' "
+            "AND name IN ('ptkit_schedule_task','ptkit_schedule_result',"
+            "'harvest_schedule_task','harvest_schedule_result')"
+        ).fetchall()
+    }
+    for task_table, result_table in _SCHEDULE_TABLE_PAIRS:
+        if task_table in existing and result_table in existing:
+            return task_table, result_table
+    for task_table, _ in _SCHEDULE_TABLE_PAIRS:
+        if task_table in existing:
+            return task_table, None
+    return None, None
+
+
 def completed_daily_task(conn, now, day):
     try:
-        tasks = conn.execute("SELECT task FROM harvest_schedule_task WHERE enabled=1 AND task LIKE '%签到%'").fetchall()
+        task_table, result_table = resolve_schedule_tables(conn)
+        if not task_table or not result_table:
+            return None
+        tasks = conn.execute(f"SELECT task FROM {task_table} WHERE enabled=1 AND task LIKE '%签到%'").fetchall()
         if len(tasks) != 1:
             return None
         row = conn.execute(
-            'SELECT id,status,date_created,date_done FROM harvest_schedule_result '
+            f'SELECT id,status,date_created,date_done FROM {result_table} '
             'WHERE task_name=? ORDER BY id DESC LIMIT 1', (tasks[0][0],)
         ).fetchone()
         if not row:
             return None
         active = conn.execute(
-            "SELECT COUNT(*) FROM harvest_schedule_result WHERE task_name=? "
+            f"SELECT COUNT(*) FROM {result_table} WHERE task_name=? "
             "AND UPPER(status) IN ('PENDING','STARTED','RECEIVED','PROGRESS','RETRY')",
             (tasks[0][0],)
         ).fetchone()[0]
@@ -57,7 +85,7 @@ def completed_daily_task(conn, now, day):
                 or ended.astimezone(ZoneInfo('Asia/Shanghai')).date().isoformat() != day
                 or ended < started or ended > now):
             return None
-        return {'resultId': row[0], 'status': 'completed' if row[1] == 'SUCCESS' else 'failed',
+        return {'resultId': row[0], 'status': 'completed' if str(row[1] or '').upper() == 'SUCCESS' else 'failed',
                 'activeTaskCount': 0, 'activityCoverage': 'recorded_results',
                 'startedAt': started.isoformat(), 'completedAt': ended.isoformat()}
     except (sqlite3.OperationalError, ValueError, TypeError, AttributeError):
@@ -67,7 +95,10 @@ def completed_daily_task(conn, now, day):
 def daily_task_schedule(conn, now, day):
     """Expose a unique verified daily schedule, never its arguments."""
     try:
-        rows = conn.execute("SELECT cron,timezone FROM harvest_schedule_task WHERE enabled=1 AND task LIKE '%签到%'").fetchall()
+        task_table, _ = resolve_schedule_tables(conn)
+        if not task_table:
+            return None
+        rows = conn.execute(f"SELECT cron,timezone FROM {task_table} WHERE enabled=1 AND task LIKE '%签到%'").fetchall()
         if len(rows) != 1:
             return None
         cron, timezone = rows[0]
