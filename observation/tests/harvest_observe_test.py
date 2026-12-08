@@ -148,5 +148,33 @@ class HarvestScheduleTests(unittest.TestCase):
             conn.execute("INSERT INTO harvest_schedule_task VALUES ('另一签到',1,'5 9 * * *','Asia/Shanghai','')")
             self.assertIsNone(observer.daily_task_schedule(conn, now, '2026-10-27'))
 
+    def test_ptkit_schedule_tables_are_detected_and_preferred(self):
+        zone = datetime.timezone(datetime.timedelta(hours=8))
+        now = datetime.datetime(2026, 12, 8, 9, 20, tzinfo=zone)
+        with tempfile.TemporaryDirectory() as folder:
+            database = Path(folder) / 'ptkit.sqlite3'
+            conn = sqlite3.connect(database)
+            conn.execute('CREATE TABLE mysite_mysite(mirror TEXT,nickname TEXT,user_id TEXT,username TEXT,sign_info TEXT,available INTEGER,sign_in INTEGER,latest_active TEXT)')
+            conn.execute('CREATE TABLE ptkit_schedule_task(task TEXT,enabled INTEGER,cron TEXT,timezone TEXT,args TEXT)')
+            conn.execute('CREATE TABLE ptkit_schedule_result(id INTEGER,task_name TEXT,status TEXT,date_created TEXT,date_done TEXT)')
+            conn.execute("INSERT INTO ptkit_schedule_task VALUES ('自动签到任务',1,'5 9 * * *','Asia/Shanghai','PRIVATE_PTKIT_ARGS')")
+            conn.execute("INSERT INTO ptkit_schedule_result VALUES (9,'自动签到任务','SUCCESS','2026-12-08T09:05:00+08:00','2026-12-08T09:08:00+08:00')")
+            conn.execute("INSERT INTO mysite_mysite VALUES ('https://ptkit-fixture.example','fixture','7','fixture',?,1,1,'2026-12-08T09:06:00+08:00')",
+                         (observer.json.dumps({'2026-12-08': {'message': '签到成功', 'created_at': '2026-12-08T09:06:00+08:00'}}),))
+            # Even if legacy tables also exist, ptkit_schedule_* must win.
+            conn.execute('CREATE TABLE harvest_schedule_task(task TEXT,enabled INTEGER,cron TEXT,timezone TEXT)')
+            conn.execute('CREATE TABLE harvest_schedule_result(id INTEGER,task_name TEXT,status TEXT,date_created TEXT,date_done TEXT)')
+            conn.execute("INSERT INTO harvest_schedule_task VALUES ('旧签到任务',1,'30 10 * * *','Asia/Shanghai')")
+            conn.execute("INSERT INTO harvest_schedule_result VALUES (1,'旧签到任务','FAILURE','2026-12-08T10:30:00+08:00','2026-12-08T10:31:00+08:00')")
+            conn.commit(); conn.close()
+            with patch.object(observer, 'ZoneInfo', return_value=zone):
+                result = observer.export(str(database), now=now)
+        self.assertEqual(result['taskSchedule'], {'businessDate': '2026-12-08', 'scheduledAt': '2026-12-08T09:05:00+08:00'})
+        self.assertEqual(result['taskCompletion']['resultId'], 9)
+        self.assertEqual(result['taskCompletion']['status'], 'completed')
+        self.assertEqual(result['sites'][0]['status'], 'signed')
+        self.assertTrue(result['sites'][0]['checkinEnabled'])
+        self.assertNotIn('PRIVATE_PTKIT_ARGS', observer.json.dumps(result))
+
 if __name__ == "__main__":
     unittest.main()
