@@ -176,5 +176,30 @@ class HarvestScheduleTests(unittest.TestCase):
         self.assertTrue(result['sites'][0]['checkinEnabled'])
         self.assertNotIn('PRIVATE_PTKIT_ARGS', observer.json.dumps(result))
 
+    def test_active_ptkit_retry_checkin_task_blocks_concurrent_completion(self):
+        zone = datetime.timezone(datetime.timedelta(hours=8))
+        now = datetime.datetime(2026, 12, 12, 9, 35, tzinfo=zone)
+        conn = sqlite3.connect(':memory:')
+        self.addCleanup(conn.close)
+        conn.execute('CREATE TABLE ptkit_schedule_task(task TEXT,enabled INTEGER,cron TEXT,timezone TEXT)')
+        conn.execute('CREATE TABLE ptkit_schedule_result(id INTEGER,task_name TEXT,status TEXT,date_created TEXT,date_done TEXT)')
+        conn.execute("INSERT INTO ptkit_schedule_task VALUES ('自动签到任务',1,'5 9 * * *','Asia/Shanghai')")
+        conn.execute("INSERT INTO ptkit_schedule_task VALUES ('失败站点补抓补签',1,'25 9 * * *','Asia/Shanghai')")
+        conn.execute("INSERT INTO ptkit_schedule_result VALUES (43,'自动签到任务','SUCCESS','2026-12-12 09:05:00','2026-12-12 09:05:14')")
+        with patch.object(observer, 'ZoneInfo', return_value=zone):
+            # When retry task has no active run, main schedule and completion remain normal.
+            self.assertEqual(observer.daily_task_schedule(conn, now, '2026-12-12'),
+                             {'businessDate': '2026-12-12', 'scheduledAt': '2026-12-12T09:05:00+08:00'})
+            self.assertEqual(observer.completed_daily_task(conn, now, '2026-12-12')['status'], 'completed')
+            # If the 09:25 retry task is actively running at 09:35, report running to prevent concurrent writes.
+            conn.execute("INSERT INTO ptkit_schedule_result VALUES (44,'失败站点补抓补签','STARTED','2026-12-12 09:25:00',NULL)")
+            running = observer.completed_daily_task(conn, now, '2026-12-12')
+            self.assertEqual(running['status'], 'running')
+            self.assertEqual(running['resultId'], 44)
+            self.assertEqual(running['activeTaskCount'], 1)
+            # Once the retry task finishes, completion resumes cleanly.
+            conn.execute("UPDATE ptkit_schedule_result SET status='SUCCESS', date_done='2026-12-12 09:26:00' WHERE id=44")
+            self.assertEqual(observer.completed_daily_task(conn, now, '2026-12-12')['status'], 'completed')
+
 if __name__ == "__main__":
     unittest.main()

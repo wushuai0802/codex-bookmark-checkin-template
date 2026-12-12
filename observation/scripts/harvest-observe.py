@@ -60,21 +60,37 @@ def completed_daily_task(conn, now, day):
         tasks = conn.execute(f"SELECT task FROM {task_table} WHERE enabled=1 AND task LIKE '%签到%'").fetchall()
         if len(tasks) != 1:
             return None
+        retry_tasks = [
+            item[0]
+            for item in conn.execute(
+                f"SELECT task FROM {task_table} WHERE enabled=1 AND task LIKE '%补签%'"
+            ).fetchall()
+            if item[0] and item[0] != tasks[0][0]
+        ]
+        watched_tasks = [tasks[0][0], *retry_tasks]
+        placeholders = ','.join('?' for _ in watched_tasks)
+        active_row = conn.execute(
+            f"SELECT COUNT(*), MAX(id) FROM {result_table} WHERE task_name IN ({placeholders}) "
+            "AND UPPER(status) IN ('PENDING','STARTED','RECEIVED','PROGRESS','RETRY')",
+            watched_tasks,
+        ).fetchone()
+        active = active_row[0] if active_row else 0
         row = conn.execute(
             f'SELECT id,status,date_created,date_done FROM {result_table} '
             'WHERE task_name=? ORDER BY id DESC LIMIT 1', (tasks[0][0],)
         ).fetchone()
-        if not row:
-            return None
-        active = conn.execute(
-            f"SELECT COUNT(*) FROM {result_table} WHERE task_name=? "
-            "AND UPPER(status) IN ('PENDING','STARTED','RECEIVED','PROGRESS','RETRY')",
-            (tasks[0][0],)
-        ).fetchone()[0]
         if active:
-            return {'resultId': row[0], 'status': 'running', 'startedAt': row[2],
+            running_id = active_row[1]
+            running_meta = conn.execute(
+                f'SELECT id,date_created FROM {result_table} WHERE id=?', (running_id,)
+            ).fetchone() if running_id is not None else None
+            return {'resultId': running_meta[0] if running_meta else (row[0] if row else None),
+                    'status': 'running',
+                    'startedAt': running_meta[1] if running_meta else (row[2] if row else None),
                     'completedAt': None, 'activeTaskCount': active,
                     'activityCoverage': 'recorded_results'}
+        if not row:
+            return None
         started = datetime.datetime.fromisoformat(row[2])
         ended = datetime.datetime.fromisoformat(row[3])
         if started.tzinfo is None:
